@@ -111,6 +111,10 @@ final class AppModel {
     private static let blocklistsFile = "blocklists.json"
     private static let statsFile = "stats.json"
     private static let logFile = "log.ndjson"
+    private static let appsFile = "apps.json"
+    /// Programs seen by the real filter, kept so that where they are and who signed them survive a restart.
+    private var seenApps: [String: AppIdentity] = [:]
+    private static let maxSeenApps = 1000
     private static let maxFlows = 3000
 
     /// The bundle identifiers of the apps open right now. Replaceable, so tests do not depend on this Mac.
@@ -245,7 +249,15 @@ final class AppModel {
             let entries = LogStore.deduplicated(lines)
             log = LogStore(entries: entries, maxEntries: preferences.logMaxEntries, maxAge: maxAge)
             if log.trim(now: Date()) || entries.count != lines.count { rewriteLog() }
+            var apps = store.load([AppIdentity].self, from: Self.appsFile) ?? []
+            if apps.count > Self.maxSeenApps {
+                // Keep the ones the log still talks about.
+                let inLog = Set(log.entries.map(\.appKey))
+                apps.removeAll { !inLog.contains($0.key) }
+            }
+            seenApps = Dictionary(apps.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
         } else {
+            seenApps = [:]
             stats = TrafficStats()
             log = LogStore(maxEntries: preferences.logMaxEntries, maxAge: maxAge)
         }
@@ -267,7 +279,10 @@ final class AppModel {
         do {
             try store.save(saved, as: Self.stateFile)
             try store.save(blocklists, as: Self.blocklistsFile)
-            if mode == .live { try store.save(stats, as: Self.statsFile) }
+            if mode == .live {
+                try store.save(stats, as: Self.statsFile)
+                try store.save(seenApps.values.sorted { $0.key < $1.key }, as: Self.appsFile)
+            }
         } catch {
             notice = Notice(text: L.errorSaving.t, isError: true)
         }
@@ -298,6 +313,10 @@ final class AppModel {
             case .opened(let flow, let consumedRule):
                 flowIndex[flow.id] = flows.count
                 flows.append(flow)
+                if mode == .live, flow.app.path != nil, seenApps[flow.app.key]?.path != flow.app.path {
+                    seenApps[flow.app.key] = flow.app
+                    scheduleSave()
+                }
                 if let consumedRule {
                     saved.activeProfile.rules.removeAll { $0.id == consumedRule }
                     scheduleSave()
@@ -468,6 +487,7 @@ final class AppModel {
     var knownApps: [AppIdentity] {
         var seen: [String: AppIdentity] = [:]
         for rule in rules { if let app = rule.app { seen[app.key] = app } }
+        for (key, app) in seenApps { seen[key] = app }
         for flow in flows.suffix(600) { seen[flow.app.key] = flow.app }
         if isDemo { for app in DemoCatalog.apps { seen[app.identity.key] = app.identity } }
         return seen.values.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
@@ -552,6 +572,8 @@ final class AppModel {
         if let status = filterStatus {
             lines.append("Filter: \(status.rules) rules, \(status.blocklistHosts) blocklist hosts, "
                 + "\(status.handled) handled, \(status.open) open, \(status.waiting) waiting")
+            let misses = (status.unidentified ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
+            lines.append("Programs not identified: " + (misses.isEmpty ? "none" : misses.joined(separator: ", ")))
         } else {
             lines.append("Filter: no answer")
         }

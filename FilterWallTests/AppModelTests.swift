@@ -401,6 +401,22 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(kept, damaged, "what could not be read is kept for the user")
     }
 
+    func testProgramsSeenByTheRealFilterAreRememberedAcrossRestarts() {
+        model.extensionManager.onStatusChange?(.active)
+        XCTAssertFalse(model.isDemo)
+        let tool = AppIdentity(signingID: "/opt/tools/bin/fetch", name: "fetch", path: "/opt/tools/bin/fetch", isSigned: false)
+        backend.send(.opened(flow(.allowed, app: tool), consumedRule: nil))
+        model.shutdown()
+
+        let restarted = makeModel()
+        restarted.start()
+        restarted.extensionManager.onStatusChange?(.active)
+        let remembered = restarted.knownApps.first { $0.key == tool.key }
+        XCTAssertEqual(remembered?.path, "/opt/tools/bin/fetch")
+        XCTAssertEqual(remembered?.isSigned, false)
+        restarted.shutdown()
+    }
+
     func testTheRealFilterStartsByOnlyWatching() {
         let live = AppModel.initialState(for: .live)
         XCTAssertEqual(live.isMonitoring, true)
