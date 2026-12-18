@@ -22,15 +22,12 @@ import Foundation
 
 enum IPCCoding {
     static func encode(_ value: some Encodable) -> Data {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .secondsSince1970
-        return (try? encoder.encode(value)) ?? Data()
+        // Dates keep their default coding, which round-trips exactly.
+        (try? JSONEncoder().encode(value)) ?? Data()
     }
 
     static func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .secondsSince1970
-        return try? decoder.decode(type, from: data)
+        try? JSONDecoder().decode(type, from: data)
     }
 }
 
