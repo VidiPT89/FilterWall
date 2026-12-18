@@ -312,6 +312,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(RuleText.sentence(block), "Blocks Safari from connecting to *.example.com on port 443")
         let allow = Rule(app: nil, action: .allow, target: .addresses("10.0.0.0/8"), ports: PortRange(8000, 8100), proto: .udp)
         XCTAssertEqual(RuleText.sentence(allow), "Allows any app to connect to 10.0.0.0/8 on ports 8000-8100 over UDP")
+        XCTAssertEqual(RuleText.sentence(Rule(app: safari, action: .allow)), "Allows Safari to connect anywhere")
         model.setLanguage(.pt)
         XCTAssertEqual(RuleText.sentence(block), "Impede Safari de se ligar a *.example.com na porta 443")
         model.setLanguage(.en)
