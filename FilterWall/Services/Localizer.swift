@@ -66,6 +66,7 @@ extension VerdictReason {
         case .system: L.reasonSystem.t
         case .failOpen: L.reasonFailOpen.t
         case .pending: L.reasonPending.t
+        case .monitoring: L.reasonMonitoring.t
         }
     }
 }

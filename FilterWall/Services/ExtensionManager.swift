@@ -25,6 +25,8 @@ final class ExtensionManager: NSObject {
     private(set) var isBusy = false
     @ObservationIgnored var onStatusChange: ((Status) -> Void)?
     @ObservationIgnored private var observer: NSObjectProtocol?
+    /// True while the request in flight removes the extension, not installs it.
+    @ObservationIgnored private var isRemoving = false
 
     var isActive: Bool { status == .active }
 
@@ -56,8 +58,11 @@ final class ExtensionManager: NSObject {
     }
 
     /// Reads the filter configuration to learn whether the filter is on.
-    func refresh() {
-        guard Self.isSigned, status != .activating, status != .needsApproval else { return }
+    /// While a request is in flight the answer would be premature, unless the user asks for it (`force`).
+    func refresh(force: Bool = false) {
+        guard Self.isSigned, !isRemoving else { return }
+        guard force || (status != .activating && status != .needsApproval) else { return }
+        if force { isBusy = false }
         Task {
             do {
                 try await NEFilterManager.shared().loadFromPreferences()
@@ -124,6 +129,21 @@ final class ExtensionManager: NSObject {
         }
     }
 
+    /// Removes the filter configuration and asks macOS to uninstall the extension.
+    func uninstall() {
+        guard Self.isSigned else { return set(.unavailable) }
+        isBusy = true
+        isRemoving = true
+        Task {
+            let manager = NEFilterManager.shared()
+            try? await manager.loadFromPreferences()
+            try? await manager.removeFromPreferences()
+            let request = OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: Identifiers.extensionBundleID, queue: .main)
+            request.delegate = self
+            OSSystemExtensionManager.shared.submitRequest(request)
+        }
+    }
+
     /// Opens the pane where the extension is approved.
     func openSystemSettings() {
         let candidates = [
@@ -176,6 +196,11 @@ extension ExtensionManager: OSSystemExtensionRequestDelegate {
     nonisolated func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
         MainActor.assumeIsolated {
             isBusy = false
+            if isRemoving {
+                isRemoving = false
+                set(.notInstalled)
+                return
+            }
             guard result == .completed else {
                 // The extension is replaced after the next restart.
                 set(.needsApproval)
@@ -190,6 +215,7 @@ extension ExtensionManager: OSSystemExtensionRequestDelegate {
         let message = error.localizedDescription
         MainActor.assumeIsolated {
             isBusy = false
+            isRemoving = false
             set(.failed(message))
         }
     }
