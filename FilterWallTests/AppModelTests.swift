@@ -1,0 +1,390 @@
+@testable import FilterWall
+import XCTest
+
+/// A backend the tests control by hand.
+@MainActor
+final class FakeBackend: FilterBackend {
+    var onEvents: (([FlowEvent]) -> Void)?
+    private(set) var configs: [FilterConfig] = []
+    private(set) var blocklists: [[Blocklist]] = []
+    private(set) var resolved: [(id: UUID, action: RuleAction)] = []
+    private(set) var quitApps: [String] = []
+    private(set) var isRunning = false
+
+    func start() { isRunning = true }
+    func stop() { isRunning = false }
+    func apply(config: FilterConfig) { configs.append(config) }
+    func apply(blocklists: [Blocklist]) { self.blocklists.append(blocklists) }
+    func resolve(flowID: UUID, action: RuleAction) { resolved.append((flowID, action)) }
+    func appDidQuit(_ appKey: String) { quitApps.append(appKey) }
+
+    func send(_ events: FlowEvent...) { onEvents?(events) }
+}
+
+@MainActor
+final class AppModelTests: XCTestCase {
+    private var backend: FakeBackend!
+    private var directory: URL!
+    private var model: AppModel!
+
+    private let chat = AppIdentity(signingID: "com.example.chat", teamID: "TEAM123456", name: "Chat")
+
+    override func setUp() async throws {
+        backend = FakeBackend()
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("FilterWall-unit-\(UUID().uuidString)")
+        model = makeModel()
+        model.start()
+    }
+
+    override func tearDown() async throws {
+        model.shutdown()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func makeModel() -> AppModel {
+        let suite = "dev.ividi.FilterWall.unit.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let preferences = Preferences(defaults: defaults)
+        preferences.language = .en
+        let backend = backend!, directory = directory!
+        return AppModel(preferences: preferences, makeStore: { _ in FileStore(directory: directory) }, makeBackend: { _ in backend })
+    }
+
+    private func flow(_ state: FlowState, host: String = "gateway.example.com", port: Int = 443, app: AppIdentity? = nil) -> Flow {
+        Flow(id: UUID(), app: app ?? chat, host: host, address: "192.0.2.10", port: port, proto: .tcp, direction: .outbound,
+             startedAt: Date(), state: state, reason: state == .pending ? .pending : .rule)
+    }
+
+    func testStartsInDemoWithSeedRulesAndPushesConfig() {
+        XCTAssertTrue(model.isDemo)
+        XCTAssertTrue(backend.isRunning)
+        XCTAssertEqual(model.rules.count, DemoCatalog.seedRules().count)
+        XCTAssertEqual(backend.configs.last?.rules.count, model.rules.count)
+        XCTAssertEqual(model.saved.profiles.count, 3)
+    }
+
+    func testFlowEventsFeedListLogAndStatistics() {
+        let allowed = flow(.allowed), blocked = flow(.blocked, host: "ads.example.com")
+        backend.send(.opened(allowed, consumedRule: nil), .opened(blocked, consumedRule: nil))
+        XCTAssertEqual(model.flows.count, 2)
+        XCTAssertEqual(model.log.entries.count, 2)
+        XCTAssertEqual(model.stats.allowedToday, 1)
+        XCTAssertEqual(model.stats.blockedToday, 1)
+        XCTAssertEqual(model.openFlowCount, 1)
+
+        backend.send(.traffic(id: allowed.id, bytesIn: 500, bytesOut: 100))
+        backend.send(.closed(id: allowed.id, bytesIn: 900, bytesOut: 150, at: Date()))
+        XCTAssertEqual(model.flow(allowed.id)?.bytesIn, 900)
+        XCTAssertNotNil(model.flow(allowed.id)?.endedAt)
+        XCTAssertEqual(model.log.entries.first?.bytesOut, 150)
+        XCTAssertEqual(model.openFlowCount, 0)
+        let total = model.stats.samples(.hour, now: Date()).reduce(0) { $0 + $1.bytesIn }
+        XCTAssertEqual(total, 900, "traffic is counted once, as a difference from the last report")
+    }
+
+    func testAlertAnsweredForeverCreatesScopedRule() {
+        let pending = flow(.pending, host: "voice.chat.example.com", port: 3478)
+        backend.send(.opened(pending, consumedRule: nil))
+        XCTAssertEqual(model.alerts.map(\.id), [pending.id])
+        XCTAssertTrue(model.log.entries.isEmpty, "a waiting connection is not logged yet")
+
+        let before = model.rules.count
+        model.answer(pending, action: .block, duration: .forever, scope: .domain)
+        XCTAssertEqual(model.rules.count, before + 1)
+        XCTAssertEqual(model.rules.first?.target, .domain("example.com"))
+        XCTAssertEqual(model.rules.first?.action, .block)
+        XCTAssertEqual(model.rules.first?.app, chat)
+        XCTAssertEqual(backend.resolved.last?.id, pending.id)
+        XCTAssertEqual(backend.configs.last?.rules.first?.id, model.rules.first?.id)
+
+        backend.send(.decided(id: pending.id, state: .blocked, reason: .userDecision, ruleID: nil))
+        XCTAssertTrue(model.alerts.isEmpty)
+        XCTAssertEqual(model.flow(pending.id)?.state, .blocked)
+        XCTAssertEqual(model.log.entries.count, 1)
+    }
+
+    func testAlertAnsweredOnceCreatesNoRule() {
+        let pending = flow(.pending)
+        backend.send(.opened(pending, consumedRule: nil))
+        let before = model.rules.count
+        model.answer(pending, action: .allow, duration: .once, scope: .anyDestination)
+        XCTAssertEqual(model.rules.count, before)
+        XCTAssertEqual(backend.resolved.last?.action, .allow)
+    }
+
+    func testAlertScopes() {
+        let pending = flow(.pending, host: "api.chat.example.com", port: 8443)
+        model.answer(pending, action: .allow, duration: .untilQuit, scope: .hostAndPort)
+        XCTAssertEqual(model.rules.first?.target, .host("api.chat.example.com"))
+        XCTAssertEqual(model.rules.first?.ports, PortRange(8443))
+        XCTAssertEqual(model.rules.first?.lifetime, .untilQuit)
+        model.answer(pending, action: .allow, duration: .forever, scope: .anyDestination)
+        XCTAssertEqual(model.rules.first?.target, .any)
+        XCTAssertNil(model.rules.first?.ports)
+    }
+
+    func testSilentModeAnswersWaitingAlertsWithDefault() {
+        let pending = flow(.pending)
+        backend.send(.opened(pending, consumedRule: nil))
+        model.setDefaultAction(.block)
+        model.setSilent(true)
+        XCTAssertEqual(backend.configs.last?.isSilent, true)
+        XCTAssertEqual(backend.resolved.last?.action, .block)
+    }
+
+    func testRuleEditingDuplicatingReorderingAndDeleting() {
+        var rule = Rule(app: chat, action: .block, target: .host("a.example.com"))
+        model.save(rule)
+        XCTAssertEqual(model.rules.first?.id, rule.id)
+        rule.action = .allow
+        rule.notes = "changed"
+        let count = model.rules.count
+        model.save(rule)
+        XCTAssertEqual(model.rules.count, count, "saving an existing rule replaces it")
+        XCTAssertEqual(model.rule(rule.id)?.notes, "changed")
+
+        model.duplicateRule(rule.id)
+        XCTAssertEqual(model.rules.count, count + 1)
+        XCTAssertEqual(model.rules[1].target, rule.target)
+        XCTAssertNotEqual(model.rules[1].id, rule.id)
+
+        model.setRule(rule.id, enabled: false)
+        XCTAssertEqual(backend.configs.last?.rules.first?.isEnabled, false)
+
+        model.moveRules(from: IndexSet(integer: 0), to: model.rules.count)
+        XCTAssertEqual(model.rules.last?.id, rule.id)
+
+        model.deleteRules([rule.id])
+        XCTAssertNil(model.rule(rule.id))
+    }
+
+    func testConsumedOneTimeRuleIsRemoved() {
+        var once = Rule(app: chat, action: .allow)
+        once.lifetime = .once
+        model.save(once)
+        backend.send(.opened(flow(.allowed), consumedRule: once.id))
+        XCTAssertNil(model.rule(once.id))
+    }
+
+    func testDraftRuleFromConnection() {
+        let blocked = flow(.blocked, host: "Tracker.Example.com", port: 8080)
+        model.draftRule(from: blocked)
+        let draft = model.ruleDraft?.rule
+        XCTAssertEqual(draft?.action, .allow, "a blocked connection suggests the opposite")
+        XCTAssertEqual(draft?.target, .host("tracker.example.com"))
+        XCTAssertEqual(draft?.ports, PortRange(8080))
+        XCTAssertEqual(draft?.direction, .outbound)
+        XCTAssertEqual(model.section, .rules)
+        XCTAssertEqual(model.ruleDraft?.isNew, true)
+    }
+
+    func testProtectionSwitches() {
+        XCTAssertEqual(model.protection, .protected)
+        model.setPaused(true)
+        XCTAssertEqual(model.protection, .paused)
+        model.setBlockAll(true)
+        XCTAssertEqual(model.protection, .blockAll)
+        XCTAssertEqual(backend.configs.last?.isBlockAll, true)
+        model.setBlockAll(false)
+        model.setPaused(false)
+        XCTAssertEqual(model.protection, .protected)
+        model.setAlertTimeout(1)
+        XCTAssertEqual(model.saved.alertTimeout, 5, "the time limit has a floor")
+    }
+
+    func testProfiles() {
+        let home = model.activeProfile
+        let travel = model.addProfile(named: "  Travel ")
+        XCTAssertEqual(model.activeProfile.id, travel.id)
+        XCTAssertEqual(model.activeProfile.name, "Travel")
+        XCTAssertTrue(model.rules.isEmpty)
+        XCTAssertEqual(backend.configs.last?.rules.count, 0)
+
+        model.renameProfile(travel.id, to: "Trips")
+        XCTAssertEqual(model.activeProfile.name, "Trips")
+        model.renameProfile(home.id, to: "Renamed")
+        XCTAssertEqual(model.saved.profiles.first?.builtin, .home, "built-in profiles keep their identity")
+
+        model.selectProfile(home.id)
+        XCTAssertEqual(model.rules.count, DemoCatalog.seedRules().count)
+        model.deleteProfile(home.id)
+        XCTAssertEqual(model.saved.profiles.count, 4, "built-in profiles cannot be deleted")
+        model.selectProfile(travel.id)
+        model.deleteProfile(travel.id)
+        XCTAssertEqual(model.saved.profiles.count, 3)
+        XCTAssertEqual(model.activeProfile.id, home.id)
+    }
+
+    func testBlocklistImportToggleAndDelete() throws {
+        let file = directory.appendingPathComponent("My List.txt")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try "0.0.0.0 ads.example.com\n# note\ntracker.example.net\nbroken line here\n".write(to: file, atomically: true, encoding: .utf8)
+        XCTAssertTrue(model.importBlocklist(from: file))
+        XCTAssertEqual(model.blocklists.first?.name, "My List")
+        XCTAssertEqual(model.blocklists.first?.hosts, ["ads.example.com", "tracker.example.net"])
+        XCTAssertEqual(backend.blocklists.last?.count, 1)
+        XCTAssertEqual(model.notice?.isError, false)
+
+        let id = try XCTUnwrap(model.blocklists.first?.id)
+        var blocked = flow(.blocked, host: "ads.example.com")
+        blocked.blocklistID = id
+        blocked.reason = .blocklist
+        backend.send(.opened(blocked, consumedRule: nil))
+        XCTAssertEqual(model.saved.blocklistHits[id], 1)
+
+        model.setBlocklist(id, enabled: false)
+        XCTAssertEqual(backend.blocklists.last?.first?.isEnabled, false)
+        model.deleteBlocklist(id)
+        XCTAssertTrue(model.blocklists.isEmpty)
+        XCTAssertNil(model.saved.blocklistHits[id])
+
+        let empty = directory.appendingPathComponent("empty.txt")
+        try "# nothing\n".write(to: empty, atomically: true, encoding: .utf8)
+        XCTAssertFalse(model.importBlocklist(from: empty))
+        XCTAssertEqual(model.notice?.isError, true)
+    }
+
+    func testExportAndImportRules() throws {
+        let data = try model.exportRulesData()
+        model.deleteRules(Set(model.rules.map(\.id)))
+        XCTAssertTrue(model.rules.isEmpty)
+        model.importRules(from: data)
+        XCTAssertEqual(model.rules.count, DemoCatalog.seedRules().count)
+        model.importRules(from: Data("nope".utf8))
+        XCTAssertEqual(model.notice?.isError, true)
+    }
+
+    func testStateIsSavedAndLoadedAgain() {
+        let rule = Rule(app: chat, action: .block, target: .domain("example.org"))
+        model.save(rule)
+        model.setSilent(true)
+        model.shutdown()
+
+        let second = makeModel()
+        second.start()
+        XCTAssertEqual(second.rule(rule.id)?.target, .domain("example.org"))
+        XCTAssertTrue(second.saved.isSilent)
+        second.shutdown()
+    }
+
+    func testDemoLogIsNeverWrittenToDisk() {
+        backend.send(.opened(flow(.blocked), consumedRule: nil))
+        model.shutdown()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("log.ndjson").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("stats.json").path))
+    }
+
+    func testResetRestoresDemoDefaults() {
+        model.deleteRules(Set(model.rules.map(\.id)))
+        backend.send(.opened(flow(.allowed), consumedRule: nil))
+        model.resetEverything()
+        XCTAssertEqual(model.rules.count, DemoCatalog.seedRules().count)
+        XCTAssertTrue(model.log.entries.isEmpty)
+        XCTAssertEqual(model.stats.allowedToday, 0)
+    }
+
+    func testFlowListStaysBounded() {
+        for _ in 0..<3200 {
+            var closed = flow(.allowed)
+            closed.endedAt = Date()
+            backend.send(.opened(closed, consumedRule: nil))
+        }
+        XCTAssertLessThanOrEqual(model.flows.count, 3000)
+        let last = model.flows.last!
+        XCTAssertEqual(model.flow(last.id)?.id, last.id, "lookups still work after trimming")
+    }
+
+    func testLanguageSwitchIsImmediate() {
+        model.setLanguage(.pt)
+        XCTAssertEqual(L.navConnections.t, "Ligações")
+        XCTAssertEqual(AppModel.Section.rules.title, "Regras")
+        XCTAssertEqual(FlowState.blocked.label, "Bloqueada")
+        model.setLanguage(.en)
+        XCTAssertEqual(L.navConnections.t, "Connections")
+        XCTAssertEqual(model.preferences.language, .en)
+    }
+
+    func testRuleSentences() {
+        model.setLanguage(.en)
+        let safari = AppIdentity(signingID: "com.example.safari", teamID: "T", name: "Safari")
+        let block = Rule(app: safari, action: .block, target: .domain("example.com"), ports: PortRange(443))
+        XCTAssertEqual(RuleText.sentence(block), "Blocks Safari from connecting to *.example.com on port 443")
+        let allow = Rule(app: nil, action: .allow, target: .addresses("10.0.0.0/8"), ports: PortRange(8000, 8100), proto: .udp)
+        XCTAssertEqual(RuleText.sentence(allow), "Allows any app to connect to 10.0.0.0/8 on ports 8000-8100 over UDP")
+        model.setLanguage(.pt)
+        XCTAssertEqual(RuleText.sentence(block), "Impede Safari de se ligar a *.example.com na porta 443")
+        model.setLanguage(.en)
+    }
+}
+
+@MainActor
+final class ServiceTests: XCTestCase {
+    func testPreferencesPersist() {
+        let suite = "dev.ividi.FilterWall.unit.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = Preferences(defaults: defaults)
+        XCTAssertEqual(first.appearance, .system)
+        XCTAssertTrue(first.keepInMenuBar)
+        XCTAssertFalse(first.hasCompletedSetup)
+        first.appearance = .dark
+        first.language = .pt
+        first.logMaxDays = 30
+        first.hasCompletedSetup = true
+        let second = Preferences(defaults: defaults)
+        XCTAssertEqual(second.appearance, .dark)
+        XCTAssertEqual(second.language, .pt)
+        XCTAssertEqual(second.logMaxDays, 30)
+        XCTAssertTrue(second.hasCompletedSetup)
+    }
+
+    func testDemoBackendAppliesRulesAndAsksForTheRest() async throws {
+        let backend = DemoBackend(scripted: true)
+        var opened: [Flow] = []
+        var decided: [UUID: FlowState] = [:]
+        backend.onEvents = { events in
+            for event in events {
+                switch event {
+                case .opened(let flow, _): opened.append(flow)
+                case .decided(let id, let state, _, _): decided[id] = state
+                default: break
+                }
+            }
+        }
+        backend.apply(config: FilterConfig(rules: DemoCatalog.seedRules()))
+        backend.start()
+        try await Task.sleep(for: .seconds(3))
+        let waiting = try XCTUnwrap(opened.first { $0.state == .pending }, "the scripted demo raises an alert early")
+        XCTAssertEqual(waiting.app.name, "Quill Chat")
+        backend.resolve(flowID: waiting.id, action: .block)
+        XCTAssertEqual(decided[waiting.id], .blocked)
+        backend.stop()
+
+        for flow in opened where flow.state != .pending {
+            let expected = RuleEngine(config: FilterConfig(rules: DemoCatalog.seedRules())).evaluate(flow.request)
+            XCTAssertEqual(flow.state, expected.state, "\(flow.app.name) → \(flow.displayHost)")
+        }
+    }
+
+    func testDemoCatalogIsInventedAndStable() {
+        for app in DemoCatalog.apps {
+            XCTAssertTrue(DemoCatalog.isDemo(app.identity))
+            XCTAssertNotNil(DemoCatalog.style(for: app.identity))
+            for endpoint in app.endpoints {
+                XCTAssertTrue(endpoint.host.hasSuffix(".example"), "\(endpoint.host) must be a reserved name")
+                XCTAssertEqual(DemoCatalog.address(for: endpoint.host), DemoCatalog.address(for: endpoint.host))
+                XCTAssertNotNil(IPAddress(DemoCatalog.address(for: endpoint.host)))
+            }
+        }
+        XCTAssertNil(DemoCatalog.style(for: AppIdentity(signingID: "com.apple.Safari", name: "Safari")))
+    }
+
+    func testVerdictChartGrouping() {
+        let samples = (0..<60).map { TrafficSample(date: Date(timeIntervalSince1970: Double($0)), allowed: 1, blocked: 2) }
+        let grouped = VerdictChartCard.grouped(samples, into: 20)
+        XCTAssertEqual(grouped.count, 20)
+        XCTAssertEqual(grouped.reduce(0) { $0 + $1.allowed }, 60)
+        XCTAssertEqual(grouped.first?.blocked, 6)
+    }
+}
