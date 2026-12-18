@@ -1,0 +1,126 @@
+name: FilterWall
+options:
+  bundleIdPrefix: dev.ividi
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    # Change this to your own Apple Developer team to sign the app and the system extension.
+    DEVELOPMENT_TEAM: S769436W24
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 1
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_HARDENED_RUNTIME: YES
+    DEAD_CODE_STRIPPING: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_EMIT_LOC_STRINGS: NO
+targets:
+  FilterWall:
+    type: application
+    platform: macOS
+    sources:
+      - path: FilterWall
+    dependencies:
+      - target: FilterWallExtension
+        embed: true
+    info:
+      path: FilterWall/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: FilterWall
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, pt-PT]
+        LSApplicationCategoryType: public.app-category.utilities
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHumanReadableCopyright: Developed by David Arsénio Martins
+        FWMachServiceName: $(TeamIdentifierPrefix)dev.ividi.FilterWall.Extension
+        FWAppGroup: $(TeamIdentifierPrefix)dev.ividi.FilterWall
+    entitlements:
+      path: FilterWall/Resources/FilterWall.entitlements
+      properties:
+        com.apple.developer.system-extension.install: true
+        com.apple.developer.networking.networkextension: [content-filter-provider]
+        com.apple.security.application-groups: [$(TeamIdentifierPrefix)dev.ividi.FilterWall]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ividi.FilterWall
+        PRODUCT_NAME: FilterWall
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: YES
+  FilterWallExtension:
+    type: system-extension
+    platform: macOS
+    sources:
+      - path: FilterWallExtension
+      - path: FilterWall/Core
+    dependencies:
+      - sdk: NetworkExtension.framework
+    info:
+      path: FilterWallExtension/Info.plist
+      properties:
+        CFBundleDisplayName: FilterWall Network Filter
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundlePackageType: SYSX
+        LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
+        NSHumanReadableCopyright: Developed by David Arsénio Martins
+        NSSystemExtensionUsageDescription: FilterWall uses this extension to show the connections your Mac makes and to apply your allow and block rules.
+        FWMachServiceName: $(TeamIdentifierPrefix)dev.ividi.FilterWall.Extension
+        NetworkExtension:
+          NEMachServiceName: $(TeamIdentifierPrefix)dev.ividi.FilterWall.Extension
+          NEProviderClasses:
+            com.apple.networkextension.filter-data: $(PRODUCT_MODULE_NAME).FilterDataProvider
+    entitlements:
+      path: FilterWallExtension/FilterWallExtension.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.network.server: true
+        com.apple.developer.networking.networkextension: [content-filter-provider]
+        com.apple.security.application-groups: [$(TeamIdentifierPrefix)dev.ividi.FilterWall]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ividi.FilterWall.Extension
+        PRODUCT_NAME: $(PRODUCT_BUNDLE_IDENTIFIER)
+        PRODUCT_MODULE_NAME: FilterWallExtension
+  FilterWallTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: FilterWallTests
+    dependencies:
+      - target: FilterWall
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ividi.FilterWall.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/FilterWall.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/FilterWall
+        BUNDLE_LOADER: $(TEST_HOST)
+  FilterWallUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: FilterWallUITests
+    dependencies:
+      - target: FilterWall
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.ividi.FilterWall.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: FilterWall
+schemes:
+  FilterWall:
+    build:
+      targets:
+        FilterWall: all
+        FilterWallTests: [test]
+        FilterWallUITests: [test]
+    test:
+      targets:
+        - FilterWallTests
+        - FilterWallUITests
