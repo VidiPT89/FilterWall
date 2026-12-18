@@ -30,6 +30,21 @@ final class FilterWallUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
+    /// Waits for a control to carry a text, in its label or its value.
+    private func shows(_ id: String, _ text: String, timeout: TimeInterval = 5) -> Bool {
+        let carries = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@ OR title CONTAINS %@", text, text, text)
+        return app.descendants(matching: .any).matching(identifier: id).matching(carries).firstMatch.waitForExistence(timeout: timeout)
+    }
+
+    /// Clicks the item of the menu that is open. The menu bar may hold a command with the same title.
+    private func chooseFromOpenMenu(_ title: String) {
+        let items = app.menuItems.matching(NSPredicate(format: "title == %@", title))
+        XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 5))
+        let visible = items.allElementsBoundByIndex.last { $0.isHittable }
+        XCTAssertNotNil(visible, "no open menu offers \(title)")
+        visible?.click()
+    }
+
     private func open(_ section: String) {
         app.buttons["nav-" + section].click()
     }
@@ -53,7 +68,7 @@ final class FilterWallUITests: XCTestCase {
         XCTAssertTrue(app.buttons["rules-new"].waitForExistence(timeout: 5))
         snapshot("rules")
         open("log")
-        XCTAssertTrue(app.buttons["log-export"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuButtons["log-export"].waitForExistence(timeout: 5))
         snapshot("log")
         open("blocklists")
         XCTAssertTrue(app.buttons["blocklists-import"].firstMatch.waitForExistence(timeout: 5))
@@ -91,15 +106,17 @@ final class FilterWallUITests: XCTestCase {
         sentence.rightClick()
         app.menuItems["Edit"].click()
         XCTAssertTrue(save.waitForExistence(timeout: 5))
-        let notes = app.textFields["editor-notes"]
-        notes.click()
-        notes.typeText("edited by test")
+        let editedPort = app.textFields["editor-port"]
+        editedPort.click()
+        editedPort.typeKey("a", modifierFlags: .command)
+        editedPort.typeText("8443")
         save.click()
-        XCTAssertTrue(app.staticTexts["edited by test"].waitForExistence(timeout: 5))
+        let edited = app.staticTexts["Blocks any app from connecting to *.uitest-domain.example on port 8443"]
+        XCTAssertTrue(edited.waitForExistence(timeout: 5))
 
-        sentence.rightClick()
-        app.menuItems["Delete"].click()
-        XCTAssertTrue(sentence.waitForNonExistence(timeout: 5))
+        edited.rightClick()
+        chooseFromOpenMenu("Delete")
+        XCTAssertTrue(edited.waitForNonExistence(timeout: 5))
     }
 
     func testTestsAConnectionAgainstTheRules() {
@@ -110,7 +127,7 @@ final class FilterWallUITests: XCTestCase {
         destination.click()
         destination.typeText("pixel.adgrid.example")
         // The demo rules block that domain for every app.
-        XCTAssertTrue(app.staticTexts["Would be blocked"].waitForExistence(timeout: 5))
+        XCTAssertTrue(shows("tester-result", "Would be blocked"))
         snapshot("rule-tester")
         app.buttons["tester-done"].click()
         XCTAssertTrue(destination.waitForNonExistence(timeout: 5))
@@ -120,19 +137,32 @@ final class FilterWallUITests: XCTestCase {
         let pause = element("pause-menu")
         XCTAssertTrue(pause.waitForExistence(timeout: 5))
         pause.click()
-        app.menuItems["Pause for 5 Minutes"].click()
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value BEGINSWITH 'Paused' OR label BEGINSWITH 'Paused'")).firstMatch
-            .waitForExistence(timeout: 5))
+        // The menu bar has a command of the same name; this is the one in the menu just opened.
+        pause.menuItems["Pause for 5 Minutes"].click()
+        XCTAssertTrue(shows("protection-status", "Paused"))
         snapshot("paused")
         element("pause-menu").click()
-        XCTAssertTrue(app.staticTexts["Demo mode"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(shows("protection-status", "Demo mode"))
+    }
+
+    func testMonitorsOnlyAndGoesBackToBlocking() {
+        app.menuBars.menuBarItems["Protection"].click()
+        app.menuItems["Monitor Only"].click()
+        XCTAssertTrue(shows("protection-status", "Monitoring"))
+        let stop = app.buttons["monitor-stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        snapshot("monitoring")
+        stop.click()
+        XCTAssertTrue(shows("protection-status", "Demo mode"))
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
     }
 
     func testSwitchesLanguageFromTheSidebar() {
         element("language-pt").click()
-        XCTAssertTrue(app.staticTexts["Aplicações"].waitForExistence(timeout: 5))
+        XCTAssertTrue(shows("nav-apps", "Aplicações"))
+        XCTAssertTrue(shows("nav-log", "Registo"))
         element("language-en").click()
-        XCTAssertTrue(app.staticTexts["Apps"].waitForExistence(timeout: 5))
+        XCTAssertTrue(shows("nav-apps", "Apps"))
     }
 
     func testAnswersAnAlert() {
@@ -154,20 +184,28 @@ final class FilterWallUITests: XCTestCase {
     }
 
     func testSwitchesLanguageAndAppearance() {
-        app.typeKey(",", modifierFlags: .command)
-        XCTAssertTrue(element("Português (PT-PT)").waitForExistence(timeout: 5))
-        element("Português (PT-PT)").click()
-        XCTAssertTrue(app.staticTexts["Ligações"].waitForExistence(timeout: 5))
+        // Through the menu, not the shortcut: where the comma sits depends on the keyboard layout.
+        app.menuBars.menuBarItems["FilterWall"].click()
+        app.menuItems["Settings…"].click()
+        // Settings reopens on the tab last used, so go to the first one.
+        let general = app.toolbars.buttons["General"]
+        XCTAssertTrue(general.waitForExistence(timeout: 5))
+        general.click()
+        let portuguese = app.radioButtons["Português (PT-PT)"]
+        XCTAssertTrue(portuguese.waitForExistence(timeout: 5))
+        portuguese.click()
+        XCTAssertTrue(shows("nav-connections", "Ligações"))
         snapshot("settings-pt")
 
         // The appearance choices are now in Portuguese too.
-        element("Claro").click()
+        XCTAssertTrue(app.radioButtons["Claro"].waitForExistence(timeout: 5))
+        app.radioButtons["Claro"].click()
         snapshot("settings-light")
-        element("Escuro").click()
-        element("Sistema").click()
+        app.radioButtons["Escuro"].click()
+        app.radioButtons["Sistema"].click()
 
-        element("English").click()
-        XCTAssertTrue(app.staticTexts["Connections"].waitForExistence(timeout: 5))
+        app.radioButtons["English"].click()
+        XCTAssertTrue(shows("nav-connections", "Connections"))
     }
 
     func testBlockAllNeedsConfirmationToSwitchOff() {

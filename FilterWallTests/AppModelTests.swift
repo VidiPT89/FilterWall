@@ -5,6 +5,8 @@ import XCTest
 @MainActor
 final class FakeBackend: FilterBackend {
     var onEvents: (([FlowEvent]) -> Void)?
+    var onSync: ((SyncState) -> Void)?
+    var statusAnswer: FilterStatus?
     private(set) var configs: [FilterConfig] = []
     private(set) var blocklists: [[Blocklist]] = []
     private(set) var resolved: [(id: UUID, action: RuleAction)] = []
@@ -17,6 +19,8 @@ final class FakeBackend: FilterBackend {
     func apply(blocklists: [Blocklist]) { self.blocklists.append(blocklists) }
     func resolve(flowID: UUID, action: RuleAction) { resolved.append((flowID, action)) }
     func appDidQuit(_ appKey: String) { quitApps.append(appKey) }
+
+    func status() async -> FilterStatus? { statusAnswer }
 
     func send(_ events: FlowEvent...) { onEvents?(events) }
 }
@@ -191,6 +195,210 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.alertDeadline(udp).timeIntervalSince(udp.startedAt), 8, accuracy: 0.01)
         udp.decideBy = udp.startedAt.addingTimeInterval(3)
         XCTAssertEqual(model.alertDeadline(udp).timeIntervalSince(udp.startedAt), 3, accuracy: 0.01, "the filter's own deadline wins")
+    }
+
+    func testMonitoringReachesTheFilterAndLeadsTheStatus() {
+        XCTAssertFalse(model.isMonitoring)
+        model.setMonitoring(true)
+        XCTAssertEqual(model.protection, .monitoring)
+        XCTAssertEqual(backend.configs.last?.isMonitoring, true)
+
+        model.pause(for: .minutes5)
+        XCTAssertEqual(model.protection, .paused, "a pause shows over monitoring")
+        model.setPaused(false)
+        model.setBlockAll(true)
+        XCTAssertEqual(model.protection, .blockAll, "Block All shows over monitoring")
+        model.setBlockAll(false)
+        XCTAssertEqual(model.protection, .monitoring)
+
+        model.setMonitoring(false)
+        XCTAssertEqual(model.protection, .protected)
+        XCTAssertEqual(backend.configs.last?.isMonitoring, false)
+    }
+
+    func testMonitoringCountsWhatWouldBeBlocked() {
+        model.setMonitoring(true)
+        var marked = flow(.allowed, host: "ads.example.org")
+        marked.wouldBlock = true
+        var unknown = flow(.allowed, host: "new.example.org")
+        unknown.reason = .monitoring
+        backend.send(.opened(marked, consumedRule: nil), .opened(unknown, consumedRule: nil), .opened(flow(.allowed), consumedRule: nil))
+
+        XCTAssertEqual(model.wouldBlockCount, 1)
+        XCTAssertEqual(model.reviewCount, 1)
+        XCTAssertEqual(model.log.filtered(LogFilter(wouldBlock: true)).map(\.host), ["ads.example.org"])
+        XCTAssertEqual(model.stats.blockedToday, 0, "nothing was really blocked")
+    }
+
+    func testMonitoringIsRememberedAndShownByTheTester() {
+        model.save(Rule(app: chat, action: .block))
+        model.setMonitoring(true)
+        let decision = model.test(FlowRequest(app: chat, host: "gateway.example.com", address: "192.0.2.10", port: 443, proto: .tcp, direction: .outbound))
+        XCTAssertEqual(decision.action, .allow)
+        XCTAssertTrue(decision.wouldBlock)
+
+        model.shutdown()
+        model = makeModel()
+        model.start()
+        XCTAssertTrue(model.isMonitoring)
+    }
+
+    func testSyncStateFollowsTheBackend() {
+        XCTAssertEqual(model.sync, .idle)
+        XCTAssertFalse(model.isOutOfSync)
+        backend.onSync?(.applying)
+        XCTAssertEqual(model.sync, .applying)
+        backend.onSync?(.failed)
+        XCTAssertEqual(model.sync, .failed)
+        XCTAssertFalse(model.isOutOfSync, "Demo mode has no real filter to fall out of step with")
+
+        let before = backend.configs.count
+        model.resendToFilter()
+        XCTAssertEqual(backend.configs.count, before + 1)
+        XCTAssertEqual(backend.configs.last, model.saved.config)
+    }
+
+    func testFilterStatusAndReportHoldNoTraffic() async throws {
+        backend.statusAnswer = FilterStatus(startedAt: Date(), rules: 4, blocklistHosts: 120, waiting: 1, open: 3, handled: 77)
+        backend.send(.opened(flow(.allowed, host: "secret-host.example.com"), consumedRule: nil))
+        model.refreshFilterStatus()
+        for _ in 0..<50 where model.filterStatus == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.filterStatus?.handled, 77)
+        XCTAssertFalse(model.isCheckingFilter)
+
+        let report = model.diagnosticsReport(extensionStatus: "active")
+        XCTAssertTrue(report.contains("Mode: demo"))
+        XCTAssertTrue(report.contains("4 rules, 120 blocklist hosts, 77 handled, 3 open, 1 waiting"))
+        XCTAssertFalse(report.contains("secret-host"))
+        XCTAssertFalse(report.contains("192.0.2.10"))
+        XCTAssertFalse(report.contains("Chat"))
+
+        backend.statusAnswer = nil
+        model.refreshFilterStatus()
+        for _ in 0..<50 where model.filterStatus != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(model.diagnosticsReport(extensionStatus: "active").contains("Filter: no answer"))
+    }
+
+    func testDemoBackendOnlyWatchesWhileMonitoring() async throws {
+        let demo = DemoBackend(scripted: false)
+        var flows: [Flow] = []
+        var states: [SyncState] = []
+        demo.onEvents = { events in
+            for case .opened(let flow, _) in events { flows.append(flow) }
+        }
+        demo.onSync = { states.append($0) }
+        demo.apply(config: FilterConfig(rules: DemoCatalog.seedRules(), isMonitoring: true))
+        demo.start()
+        try await Task.sleep(for: .seconds(4))
+        demo.stop()
+
+        if case .applied = states.last {} else { XCTFail("the simulator confirms the rules it was given") }
+        XCTAssertFalse(flows.isEmpty)
+        XCTAssertTrue(flows.allSatisfy { $0.state == .allowed }, "nothing is blocked and nothing waits")
+        let status = await demo.status()
+        XCTAssertEqual(status?.rules, DemoCatalog.seedRules().count)
+        XCTAssertEqual(status?.handled, flows.count)
+        XCTAssertEqual(status?.isMonitoring, true)
+    }
+
+    func testAlertWithNoWordFromTheFilterExpires() {
+        var waiting = flow(.pending)
+        waiting.startedAt = Date().addingTimeInterval(-60)
+        waiting.decideBy = Date().addingTimeInterval(-30)
+        let fresh = flow(.pending)
+        backend.send(.opened(waiting, consumedRule: nil), .opened(fresh, consumedRule: nil))
+        XCTAssertEqual(model.alerts.count, 2)
+
+        let cleared = expectation(description: "the overdue alert leaves")
+        Task {
+            for _ in 0..<40 where model.alerts.count == 2 { try? await Task.sleep(for: .milliseconds(100)) }
+            cleared.fulfill()
+        }
+        wait(for: [cleared], timeout: 6)
+        XCTAssertEqual(model.alerts.map(\.id), [fresh.id], "only the one past its deadline is dropped")
+        XCTAssertEqual(model.flow(waiting.id)?.reason, .alertTimeout)
+        XCTAssertEqual(model.flow(waiting.id)?.state, .allowed, "it got the profile's default")
+    }
+
+    func testRuleUsedWhileTheAppWasAwayIsRemovedEverywhere() {
+        var once = Rule(app: chat, action: .allow)
+        once.lifetime = .once
+        model.save(once)
+        let work = model.saved.profiles[1].id
+        model.selectProfile(work)
+        model.save(once)
+        let before = backend.configs.count
+
+        backend.send(.ruleConsumed(once.id))
+        XCTAssertFalse(model.saved.profiles.contains { $0.rules.contains { $0.id == once.id } })
+        XCTAssertGreaterThan(backend.configs.count, before, "the filter is told, so it can forget the rule too")
+        let again = backend.configs.count
+        backend.send(.ruleConsumed(once.id))
+        XCTAssertEqual(backend.configs.count, again, "a rule already gone changes nothing")
+    }
+
+    func testUndoDoesNotCrossProfilesAndRestoresUsage() {
+        let rule = Rule(app: chat, action: .block)
+        model.save(rule)
+        var used = flow(.blocked)
+        used.ruleID = rule.id
+        backend.send(.opened(used, consumedRule: nil))
+        XCTAssertEqual(model.usage(of: rule.id)?.count, 1)
+
+        model.deleteRules([rule.id])
+        model.undoDelete()
+        XCTAssertNotNil(model.rule(rule.id))
+        XCTAssertEqual(model.usage(of: rule.id)?.count, 1, "the rule comes back with its history")
+
+        model.deleteRules([rule.id])
+        XCTAssertEqual(model.notice?.canUndo, true)
+        model.selectProfile(model.saved.profiles[1].id)
+        XCTAssertNil(model.notice, "the offer to undo goes away with the profile")
+        model.undoDelete()
+        XCTAssertFalse(model.rules.contains { $0.id == rule.id }, "a rule deleted in one profile never lands in another")
+    }
+
+    func testQuitRulesFollowHelpersAndEveryProfile() {
+        var helper = Rule(app: AppIdentity(signingID: "com.example.chat.helper", teamID: "TEAM123456", name: "Chat Helper"), action: .allow)
+        helper.lifetime = .untilQuit
+        var other = Rule(app: AppIdentity(signingID: "com.example.chatter", teamID: "TEAM123456", name: "Chatter"), action: .allow)
+        other.lifetime = .untilQuit
+        XCTAssertTrue(AppModel.quitRuleBelongs(helper, toBundleID: "com.example.chat"))
+        XCTAssertFalse(AppModel.quitRuleBelongs(other, toBundleID: "com.example.chat"), "a longer name is not a helper")
+        XCTAssertFalse(AppModel.quitRuleBelongs(Rule(app: chat, action: .allow), toBundleID: "com.example.chat"), "lasting rules stay")
+    }
+
+    func testQuitRulesOfAppsNoLongerOpenAreDroppedAtStart() {
+        var temporary = Rule(app: chat, action: .allow)
+        temporary.lifetime = .untilQuit
+        var helper = Rule(app: AppIdentity(signingID: "com.example.browser.helper", teamID: "TEAM123456", name: "Helper"), action: .allow)
+        helper.lifetime = .untilQuit
+        let lasting = Rule(app: chat, action: .block, target: .host("ads.example.com"))
+        model.save(temporary)
+        model.save(helper)
+        model.save(lasting)
+        model.shutdown()
+
+        model = makeModel()
+        model.runningBundleIDs = { ["com.example.browser"] }
+        model.start()
+        XCTAssertNil(model.rule(temporary.id), "its app is not open any more")
+        XCTAssertNotNil(model.rule(helper.id), "its app is still open")
+        XCTAssertNotNil(model.rule(lasting.id))
+    }
+
+    func testUnreadableStateIsSetAsideNotOverwritten() throws {
+        model.shutdown()
+        let file = directory.appendingPathComponent("state.json")
+        let damaged = Data("{ not json".utf8)
+        try damaged.write(to: file)
+
+        model = makeModel()
+        model.start()
+        XCTAssertEqual(model.notice?.isError, true)
+        XCTAssertEqual(model.saved.profiles.count, 3, "the app still starts, on defaults")
+        let kept = try Data(contentsOf: directory.appendingPathComponent("state.unreadable.json"))
+        XCTAssertEqual(kept, damaged, "what could not be read is kept for the user")
     }
 
     func testTimedPause() {
