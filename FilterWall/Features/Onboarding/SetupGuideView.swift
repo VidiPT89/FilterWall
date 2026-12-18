@@ -222,6 +222,12 @@ struct SetupGuideView: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                 }
+                FormRow(title: L.monitorMode.t, detail: L.monitorModeHelp.t) {
+                    Toggle(L.monitorMode.t, isOn: Binding(get: { model.isMonitoring }, set: { model.setMonitoring($0) }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .accessibilityIdentifier("setup-monitor")
+                }
             }
             .padding(Theme.Space.l)
             .fwCard()

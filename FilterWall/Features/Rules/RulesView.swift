@@ -72,20 +72,34 @@ struct RulesView: View {
         .onChange(of: model.searchRequest) { isSearching = true }
     }
 
+    /// The two helper buttons keep their titles while there is room, and shrink to icons when there is not.
     private var header: some View {
-        HStack(spacing: Theme.Space.m) {
+        ViewThatFits(in: .horizontal) {
+            headerRow(isCompact: false)
+            headerRow(isCompact: true)
+        }
+        .padding(.horizontal, Theme.Space.l)
+        .padding(.vertical, Theme.Space.m)
+    }
+
+    private func headerRow(isCompact: Bool) -> some View {
+        let labelStyle = isCompact ? AnyLabelStyle(.iconOnly) : AnyLabelStyle(.titleAndIcon)
+        return HStack(spacing: Theme.Space.m) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L.rulesHeader.f(model.activeProfile.displayName)).font(.fwHeadline).foregroundStyle(Theme.text)
                 Text(L.rulesDefaultLine.f(model.activeProfile.defaultAction.label.lowercased()))
                     .font(.callout)
                     .foregroundStyle(Theme.textSecondary)
             }
+            .lineLimit(1)
+            .fixedSize()
             Button {
                 showsPriority.toggle()
             } label: {
-                Label(L.rulesPriorityTitle.t, systemImage: "info.circle")
+                Label(L.rulesPriorityTitle.t, systemImage: "info.circle").labelStyle(labelStyle)
             }
             .buttonStyle(.fw(.quiet, compact: true))
+            .help(L.rulesPriorityTitle.t)
             .popover(isPresented: $showsPriority, arrowEdge: .bottom) {
                 VStack(alignment: .leading, spacing: Theme.Space.m) {
                     Text(L.rulesPriorityTitle.t).font(.fwHeadline)
@@ -97,11 +111,12 @@ struct RulesView: View {
             Button {
                 model.isTestingRules = true
             } label: {
-                Label(L.rulesTest.t, systemImage: "testtube.2")
+                Label(L.rulesTest.t, systemImage: "testtube.2").labelStyle(labelStyle)
             }
             .buttonStyle(.fw(.quiet, compact: true))
+            .help(L.rulesTest.t)
             .accessibilityIdentifier("rules-test")
-            Spacer()
+            Spacer(minLength: 0)
             DefaultActionPicker()
             if !selection.isEmpty {
                 Button(role: .destructive) {
@@ -120,8 +135,6 @@ struct RulesView: View {
             .buttonStyle(.fw(.primary, compact: true))
             .accessibilityIdentifier("rules-new")
         }
-        .padding(.horizontal, Theme.Space.l)
-        .padding(.vertical, Theme.Space.m)
     }
 
     private var visibleRules: [Rule] {

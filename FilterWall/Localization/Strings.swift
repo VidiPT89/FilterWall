@@ -71,6 +71,14 @@ enum L: String, CaseIterable, Sendable {
     case kindScreenSharing, kindPrinting, kindCalls, kindLocalDiscovery, kindTracking, kindSoftwareUpdate, kindLocalNetwork, kindIncoming
     case kindUnknown, costWeb, costMail, costNameLookup, costPush, costSharing, costCalls, costTracking
     case costUpdate, costIncoming, costUnknown, insightNote
+    case monitorMode, monitorModeHelp, statusMonitoring, heroMonitoringText, monitorBannerTitle, monitorBannerText
+    case monitorShow, monitorStart, reasonMonitoring, logFilterWouldBlock, logWouldBlockHelp, logExportHidden
+    case logExportHelp, testerMonitorNote, settingsDiagnostics, diagMode, diagModeDemo, diagModeLive
+    case diagExtension, diagSync, syncIdle, syncApplying, syncApplied, syncFailed
+    case diagFilter, diagRunningSince, diagRulesLoaded, diagBlocklistHosts, diagHandled, diagOpen
+    case diagWaiting, diagNoAnswer, diagRetry, diagCopy, diagCopied, diagUninstall
+    case diagUninstallConfirm, diagUninstallMessage, diagUninstallButton, diagHelp, syncBannerTitle, syncBannerText
+    case errorStateUnreadable
 }
 
 /// The text for each key, in English and in Portuguese (Portugal).
@@ -547,5 +555,48 @@ enum Strings {
         .costIncoming: ("If blocked, others cannot connect to this app; what you start yourself still works.", "Se bloqueares, os outros não se conseguem ligar a esta app; o que tu iniciares continua a funcionar."),
         .costUnknown: ("If something stops working after blocking, you can change the rule at any time.", "Se algo deixar de funcionar depois de bloqueares, podes mudar a regra em qualquer altura."),
         .insightNote: ("A guess from the port and the name, made on this Mac.", "Um palpite a partir da porta e do nome, feito neste Mac."),
+        .monitorMode: ("Monitor Only", "Só monitorizar"),
+        .monitorModeHelp: ("Nothing is blocked and nothing asks. FilterWall records what your rules would have done, so you can tune them first.", "Nada é bloqueado e nada pergunta. O FilterWall regista o que as tuas regras teriam feito, para as afinares primeiro."),
+        .statusMonitoring: ("Monitoring", "A monitorizar"),
+        .heroMonitoringText: ("Every connection is allowed. What your rules would block is only recorded.", "Todas as ligações são permitidas. O que as tuas regras bloqueariam fica só registado."),
+        .monitorBannerTitle: ("Monitoring only: nothing is being blocked", "Só a monitorizar: nada está a ser bloqueado"),
+        .monitorBannerText: ("Would have been blocked so far: %ld", "Teriam sido bloqueadas até agora: %ld"),
+        .monitorShow: ("Show Them", "Ver quais"),
+        .monitorStart: ("Start Blocking", "Começar a bloquear"),
+        .reasonMonitoring: ("Monitoring only", "Só monitorização"),
+        .logFilterWouldBlock: ("Would block", "Bloquearia"),
+        .logWouldBlockHelp: ("Allowed only because FilterWall was monitoring. With monitoring off, this connection is blocked.", "Permitida só porque o FilterWall estava a monitorizar. Com a monitorização desligada, esta ligação é bloqueada."),
+        .logExportHidden: ("Export CSV Without Addresses", "Exportar CSV sem endereços"),
+        .logExportHelp: ("Without addresses, each host and address becomes a stand-in such as host-1, so the file is safe to share.", "Sem endereços, cada anfitrião e endereço passa a um substituto como host-1, para o ficheiro poder ser partilhado."),
+        .testerMonitorNote: ("Monitoring is on, so for now it is allowed.", "A monitorização está ligada, por isso por agora é permitida."),
+        .settingsDiagnostics: ("Diagnostics", "Diagnóstico"),
+        .diagMode: ("Mode", "Modo"),
+        .diagModeDemo: ("Demo (simulated traffic)", "Demo (tráfego simulado)"),
+        .diagModeLive: ("Live (real traffic)", "Real (tráfego verdadeiro)"),
+        .diagExtension: ("System extension", "Extensão de sistema"),
+        .diagSync: ("Rules sent to the filter", "Regras enviadas ao filtro"),
+        .syncIdle: ("Nothing sent yet", "Ainda nada enviado"),
+        .syncApplying: ("Checking…", "A verificar…"),
+        .syncApplied: ("Applied at %@", "Aplicadas às %@"),
+        .syncFailed: ("Not applied", "Não aplicadas"),
+        .diagFilter: ("What the filter reports", "O que o filtro reporta"),
+        .diagRunningSince: ("Running since", "A correr desde"),
+        .diagRulesLoaded: ("Rules loaded", "Regras carregadas"),
+        .diagBlocklistHosts: ("Blocklist hosts loaded", "Anfitriões de listas carregados"),
+        .diagHandled: ("Connections handled", "Ligações tratadas"),
+        .diagOpen: ("Open connections", "Ligações abertas"),
+        .diagWaiting: ("Waiting for an answer", "À espera de resposta"),
+        .diagNoAnswer: ("The filter is not answering.", "O filtro não está a responder."),
+        .diagRetry: ("Send Again", "Enviar de novo"),
+        .diagCopy: ("Copy Report", "Copiar relatório"),
+        .diagCopied: ("Report copied. It holds no hosts, addresses or app names.", "Relatório copiado. Não contém anfitriões, endereços nem nomes de apps."),
+        .diagUninstall: ("Remove the Filter…", "Remover o filtro…"),
+        .diagUninstallConfirm: ("Remove the filter and its system extension?", "Remover o filtro e a extensão de sistema?"),
+        .diagUninstallMessage: ("FilterWall stops filtering and goes back to Demo mode. Your rules are kept. macOS may ask for your password.", "O FilterWall deixa de filtrar e volta ao Modo Demo. As tuas regras ficam guardadas. O macOS pode pedir a tua palavra-passe."),
+        .diagUninstallButton: ("Remove", "Remover"),
+        .diagHelp: ("States and counts only. Nothing here leaves your Mac.", "Só estados e contagens. Nada disto sai do teu Mac."),
+        .syncBannerTitle: ("Your changes are not reaching the filter", "As tuas alterações não estão a chegar ao filtro"),
+        .syncBannerText: ("The filter keeps using the last rules it received.", "O filtro continua a usar as últimas regras que recebeu."),
+        .errorStateUnreadable: ("Your saved rules could not be read, so FilterWall started fresh. The old file was kept as state.unreadable.json.", "Não foi possível ler as tuas regras guardadas, por isso o FilterWall começou de novo. O ficheiro antigo ficou guardado como state.unreadable.json."),
     ]
 }

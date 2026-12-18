@@ -14,10 +14,12 @@ struct SettingsView: View {
                 .tabItem { Label(L.settingsNotifications.t, systemImage: "bell.badge") }
             DataSettings()
                 .tabItem { Label(L.settingsData.t, systemImage: "externaldrive") }
+            DiagnosticsSettings()
+                .tabItem { Label(L.settingsDiagnostics.t, systemImage: "stethoscope") }
             AboutSettings()
                 .tabItem { Label(L.settingsAbout.t, systemImage: "info.circle") }
         }
-        .frame(width: 560, height: 470)
+        .frame(width: 600, height: 540)
         .tint(Theme.brand)
     }
 }
@@ -81,6 +83,11 @@ private struct ProtectionSettings: View {
                 LabeledContent(L.defaultAction.t) { DefaultActionPicker() }
                 Toggle(L.silentMode.t, isOn: Binding(get: { model.saved.isSilent }, set: { model.setSilent($0) }))
                     .accessibilityIdentifier("settings-silent")
+                Toggle(isOn: Binding(get: { model.isMonitoring }, set: { model.setMonitoring($0) })) {
+                    Text(L.monitorMode.t)
+                    Text(L.monitorModeHelp.t)
+                }
+                .accessibilityIdentifier("settings-monitor")
                 LabeledContent(L.settingsAlertTimeout.t) {
                     Stepper(L.settingsSeconds.f(Int(model.saved.alertTimeout)),
                             value: Binding(get: { model.saved.alertTimeout }, set: { model.setAlertTimeout($0) }), in: 5...120, step: 5)
@@ -103,7 +110,10 @@ private struct ProtectionSettings: View {
                     }
                 case .needsApproval:
                     Text(L.setupApprovalPath.t).font(.callout)
-                    Button(L.setupOpenSettings.t) { manager.openSystemSettings() }
+                    HStack {
+                        Button(L.setupOpenSettings.t) { manager.openSystemSettings() }
+                        Button(L.settingsRefresh.t) { manager.refresh(force: true) }
+                    }
                 case .filterDisabled:
                     Button(L.setupAllowFilter.t) { manager.enableFilter() }.disabled(manager.isBusy)
                 case .active:
@@ -114,7 +124,7 @@ private struct ProtectionSettings: View {
                 case .notInstalled, .failed, .activating:
                     HStack {
                         Button(L.setupActivate.t) { manager.activate() }.disabled(manager.isBusy)
-                        Button(L.settingsRefresh.t) { manager.refresh() }
+                        Button(L.settingsRefresh.t) { manager.refresh(force: true) }
                     }
                 }
             }
@@ -214,6 +224,102 @@ private struct DataSettings: View {
         .confirmationDialog(L.settingsResetConfirm.t, isPresented: $isConfirmingReset) {
             Button(L.settingsReset.t, role: .destructive) { model.resetEverything() }
             Button(L.cancel.t, role: .cancel) {}
+        }
+    }
+}
+
+/// Where the filter stands, for when something does not behave: states and counts, never traffic.
+private struct DiagnosticsSettings: View {
+    @Environment(AppModel.self) private var model
+    @State private var isConfirmingRemoval = false
+
+    var body: some View {
+        let manager = model.extensionManager
+        let status = model.filterStatus
+        Form {
+            Section {
+                LabeledContent(L.diagMode.t, value: model.isDemo ? L.diagModeDemo.t : L.diagModeLive.t)
+                LabeledContent(L.diagExtension.t, value: ExtensionStatusRow.text(manager.status))
+                LabeledContent(L.diagSync.t) {
+                    HStack(spacing: Theme.Space.s) {
+                        Text(syncText).foregroundStyle(model.sync == .failed ? Theme.blocked : Theme.textSecondary)
+                        if model.sync == .failed {
+                            Button(L.diagRetry.t) { model.resendToFilter() }.controlSize(.small)
+                        }
+                    }
+                }
+                .accessibilityIdentifier("diag-sync")
+            }
+            Section(L.diagFilter.t) {
+                if let status {
+                    LabeledContent(L.diagRunningSince.t, value: Format.dateTime(status.startedAt))
+                    LabeledContent(L.diagRulesLoaded.t, value: Format.count(status.rules))
+                    LabeledContent(L.diagBlocklistHosts.t, value: Format.count(status.blocklistHosts))
+                    LabeledContent(L.diagHandled.t, value: Format.count(status.handled))
+                    LabeledContent(L.diagOpen.t, value: Format.count(status.open))
+                    LabeledContent(L.diagWaiting.t, value: Format.count(status.waiting))
+                } else {
+                    Text(model.isCheckingFilter ? L.syncApplying.t : L.diagNoAnswer.t)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .accessibilityIdentifier("diag-filter")
+            Section {
+                HStack {
+                    Button(L.settingsRefresh.t) {
+                        manager.refresh(force: true)
+                        model.refreshFilterStatus()
+                    }
+                    .disabled(model.isCheckingFilter)
+                    .accessibilityIdentifier("diag-refresh")
+                    Button(L.diagCopy.t) {
+                        let report = model.diagnosticsReport(extensionStatus: Self.plain(manager.status))
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(report, forType: .string)
+                        model.notice = AppModel.Notice(text: L.diagCopied.t)
+                    }
+                    .accessibilityIdentifier("diag-copy")
+                    Spacer()
+                    if manager.status != .unavailable, manager.status != .notInstalled, manager.status != .wrongLocation {
+                        Button(L.diagUninstall.t, role: .destructive) { isConfirmingRemoval = true }
+                            .disabled(manager.isBusy)
+                            .accessibilityIdentifier("diag-uninstall")
+                    }
+                }
+            } footer: {
+                Text(L.diagHelp.t).font(.caption).foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { model.refreshFilterStatus() }
+        .confirmationDialog(L.diagUninstallConfirm.t, isPresented: $isConfirmingRemoval) {
+            Button(L.diagUninstallButton.t, role: .destructive) { manager.uninstall() }
+            Button(L.cancel.t, role: .cancel) {}
+        } message: {
+            Text(L.diagUninstallMessage.t)
+        }
+    }
+
+    private var syncText: String {
+        switch model.sync {
+        case .idle: L.syncIdle.t
+        case .applying: L.syncApplying.t
+        case .applied(let date): L.syncApplied.f(Format.time(date))
+        case .failed: L.syncFailed.t
+        }
+    }
+
+    /// The state in fixed English words, for a report that reads the same in either language.
+    private static func plain(_ status: ExtensionManager.Status) -> String {
+        switch status {
+        case .unavailable: "unavailable (build not signed for the filter)"
+        case .wrongLocation: "app is not in /Applications"
+        case .notInstalled: "not installed"
+        case .activating: "activating"
+        case .needsApproval: "waiting for approval"
+        case .filterDisabled: "installed, filter off"
+        case .active: "active"
+        case .failed(let message): "failed: " + message
         }
     }
 }

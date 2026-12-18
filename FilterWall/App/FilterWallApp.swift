@@ -104,6 +104,8 @@ struct AppCommands: Commands {
                 .keyboardShortcut("b", modifiers: [.command, .shift])
             Toggle(L.silentMode.t, isOn: Binding(get: { model.saved.isSilent }, set: { model.setSilent($0) }))
                 .keyboardShortcut("s", modifiers: [.command, .shift])
+            Toggle(L.monitorMode.t, isOn: Binding(get: { model.isMonitoring }, set: { model.setMonitoring($0) }))
+                .keyboardShortcut("m", modifiers: [.command, .shift])
             Toggle(L.pauseProtection.t, isOn: Binding(get: { model.saved.isPaused }, set: { model.setPaused($0) }))
                 .keyboardShortcut("p", modifiers: [.command, .shift])
             Menu(L.pauseProtection.t) {

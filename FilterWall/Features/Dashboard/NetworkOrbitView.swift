@@ -72,6 +72,7 @@ struct NetworkOrbitView: View {
     private var ringColor: Color {
         switch model.protection {
         case .protected: Theme.brand
+        case .monitoring: Theme.signal
         case .paused: Theme.pending
         case .blockAll: Theme.blocked
         }

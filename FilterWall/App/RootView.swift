@@ -218,6 +218,7 @@ struct SidebarView: View {
     private var shieldMode: ShieldMark.Mode {
         switch model.protection {
         case .protected: .protected
+        case .monitoring: .watching
         case .paused: .paused
         case .blockAll: .blockAll
         }
@@ -226,6 +227,7 @@ struct SidebarView: View {
     private var statusText: String {
         switch model.protection {
         case .protected: model.isDemo ? L.statusDemo.t : L.statusProtected.t
+        case .monitoring: L.statusMonitoring.t
         case .paused: model.pauseRemaining.map { L.statusPausedFor.f(Format.clock($0)) } ?? L.statusPaused.t
         case .blockAll: L.statusBlockAll.t
         }
@@ -234,6 +236,7 @@ struct SidebarView: View {
     private var statusColor: Color {
         switch model.protection {
         case .protected: model.isDemo ? Theme.pending : Theme.allowed
+        case .monitoring: Theme.signal
         case .paused: Theme.pending
         case .blockAll: Theme.blocked
         }

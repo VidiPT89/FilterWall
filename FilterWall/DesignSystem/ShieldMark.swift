@@ -20,7 +20,7 @@ struct ShieldShape: Shape {
 /// The FilterWall mark: a shield whose filter bars let traffic through, hold it back or shut completely.
 struct ShieldMark: View {
     enum Mode: Equatable {
-        case protected, paused, blockAll, inactive
+        case protected, watching, paused, blockAll, inactive
     }
 
     var mode: Mode = .protected
@@ -65,6 +65,7 @@ struct ShieldMark: View {
     private var accent: Color {
         switch mode {
         case .protected: Theme.brand
+        case .watching: Theme.signal
         case .paused: Theme.pending
         case .blockAll: Theme.blocked
         case .inactive: Theme.inactive
@@ -74,6 +75,7 @@ struct ShieldMark: View {
     private var rimGradient: LinearGradient {
         let colors: [Color] = switch mode {
         case .protected: [Theme.signal, Theme.signal.opacity(0.55), Theme.amber]
+        case .watching: [Theme.signal, Theme.signal.opacity(0.5)]
         case .paused: [Theme.pending, Theme.inactive]
         case .blockAll: [Theme.blocked, Theme.brand]
         case .inactive: [Theme.inactive, Theme.inactive.opacity(0.5)]
@@ -103,7 +105,7 @@ struct ShieldMark: View {
                 let thickness: CGFloat = switch mode {
                 case .blockAll: gap * 1.05
                 case .paused, .inactive: gap * 0.12
-                case .protected: gap * 0.34
+                case .protected, .watching: gap * 0.34
                 }
                 for row in 0..<count {
                     let y = top + CGFloat(row) * gap
@@ -120,7 +122,9 @@ struct ShieldMark: View {
                     let fade = isStopped && travel > 0.5 ? max(0, 1 - (travel - 0.5) * 4) : 1
                     let x = size.width * (0.12 + 0.76 * reach)
                     let radius = size.width * 0.022
-                    let color = isStopped ? Theme.blocked : (mode == .paused ? Theme.pending : Theme.allowed)
+                    // While watching, the lane that would be stopped is only marked and runs on.
+                    let isMarked = row % 3 == 1 && mode == .watching
+                    let color = isStopped ? Theme.blocked : (mode == .paused || isMarked ? Theme.pending : Theme.allowed)
                     context.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)),
                                  with: .color(color.opacity(fade)))
                     let tail = CGRect(x: x - radius * 5, y: y - radius * 0.45, width: radius * 4.4, height: radius * 0.9)
@@ -136,6 +140,7 @@ struct ShieldMark: View {
         case .blockAll: "lock.fill"
         case .paused: "pause.fill"
         case .inactive: "power"
+        case .watching: "eye.fill"
         case .protected: nil
         }
         if let name, progress >= 1 {

@@ -15,6 +15,7 @@ struct MenuBarLabel: View {
     private var symbol: String {
         switch model.protection {
         case .blockAll: "lock.shield.fill"
+        case .monitoring: "eye"
         case .paused: "shield.slash"
         case .protected: model.isDemo ? "shield.lefthalf.filled" : "checkmark.shield.fill"
         }
@@ -23,6 +24,7 @@ struct MenuBarLabel: View {
     private var status: String {
         switch model.protection {
         case .blockAll: L.statusBlockAll.t
+        case .monitoring: L.statusMonitoring.t
         case .paused: L.statusPaused.t
         case .protected: model.isDemo ? L.statusDemo.t : L.statusProtected.t
         }
@@ -91,6 +93,7 @@ struct MenuBarPanel: View {
     private var shieldMode: ShieldMark.Mode {
         switch model.protection {
         case .protected: .protected
+        case .monitoring: .watching
         case .paused: .paused
         case .blockAll: .blockAll
         }
@@ -99,6 +102,7 @@ struct MenuBarPanel: View {
     private var status: String {
         switch model.protection {
         case .blockAll: L.statusBlockAll.t
+        case .monitoring: L.statusMonitoring.t
         case .paused: model.pauseRemaining.map { L.statusPausedFor.f(Format.clock($0)) } ?? L.statusPaused.t
         case .protected: model.isDemo ? L.statusDemo.t : L.statusProtected.t
         }
@@ -107,6 +111,7 @@ struct MenuBarPanel: View {
     private var statusColor: Color {
         switch model.protection {
         case .blockAll: Theme.blocked
+        case .monitoring: Theme.signal
         case .paused: Theme.pending
         case .protected: model.isDemo ? Theme.pending : Theme.allowed
         }

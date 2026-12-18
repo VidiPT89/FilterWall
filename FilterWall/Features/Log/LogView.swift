@@ -65,6 +65,10 @@ struct LogView: View {
                 filter.needsReview = true
                 model.logShowsReview = false
             }
+            if model.logShowsWouldBlock {
+                filter.wouldBlock = true
+                model.logShowsWouldBlock = false
+            }
         }
         .searchable(text: $filter.text, isPresented: $isSearching, prompt: L.logSearch.t)
         .onChange(of: model.searchRequest) { isSearching = true }
@@ -75,66 +79,116 @@ struct LogView: View {
         }
     }
 
+    /// One row when it fits; otherwise the verdict filters and the scope filters take a row each.
     private func controls(count: Int) -> some View {
-        HStack(spacing: Theme.Space.m) {
-            Picker(L.connectionsVerdict.t, selection: $filter.action) {
-                Text(L.filterAll.t).tag(RuleAction?.none)
-                Text(L.stateAllowed.t).tag(RuleAction?.some(.allow))
-                Text(L.stateBlocked.t).tag(RuleAction?.some(.block))
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Space.m) {
+                verdictControls
+                scopeControls
+                Spacer(minLength: 0)
+                exportControls(count: count)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .accessibilityIdentifier("log-verdict")
-
-            Toggle(isOn: $filter.needsReview) {
-                Label(L.logFilterReview.t, systemImage: "eye")
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                HStack(spacing: Theme.Space.m) {
+                    verdictControls
+                    Spacer(minLength: 0)
+                    exportControls(count: count)
+                }
+                HStack(spacing: Theme.Space.m) {
+                    scopeControls
+                    Spacer(minLength: 0)
+                }
             }
-            .toggleStyle(.button)
-            .help(L.logReviewHelp.t)
-            .accessibilityIdentifier("log-review")
-
-            Picker(L.logPeriod.t, selection: $period) {
-                Text(L.periodAll.t).tag(Period.all)
-                Text(L.periodHour.t).tag(Period.hour)
-                Text(L.periodToday.t).tag(Period.today)
-                Text(L.periodWeek.t).tag(Period.week)
-            }
-            .fixedSize()
-            .accessibilityIdentifier("log-period")
-
-            Picker(L.logApp.t, selection: $filter.appKey) {
-                Text(L.logAllApps.t).tag(String?.none)
-                ForEach(appChoices, id: \.key) { Text($0.name).tag(String?.some($0.key)) }
-            }
-            .fixedSize()
-            .accessibilityIdentifier("log-app")
-
-            TextField(L.logHost.t, text: Binding(get: { filter.host ?? "" }, set: { filter.host = $0.isEmpty ? nil : $0 }),
-                      prompt: Text(L.logHostPrompt.t))
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 170)
-                .accessibilityIdentifier("log-host")
-
-            Spacer()
-            Text(L.logCount.f(count))
-                .lineLimit(1)
-                .fixedSize()
-                .font(.callout.monospacedDigit())
-                .foregroundStyle(Theme.textSecondary)
-                .contentTransition(.numericText())
-            Button {
-                export = CSVDocument(text: LogStore.csv(filteredEntries))
-                isExporting = true
-            } label: {
-                Label(L.logExport.t, systemImage: "square.and.arrow.up")
-            }
-            .buttonStyle(.fw(.secondary, compact: true))
-            .disabled(count == 0)
-            .accessibilityIdentifier("log-export")
         }
         .padding(.horizontal, Theme.Space.l)
         .padding(.vertical, Theme.Space.m)
+    }
+
+    @ViewBuilder
+    private var verdictControls: some View {
+        Picker(L.connectionsVerdict.t, selection: $filter.action) {
+            Text(L.filterAll.t).tag(RuleAction?.none)
+            Text(L.stateAllowed.t).tag(RuleAction?.some(.allow))
+            Text(L.stateBlocked.t).tag(RuleAction?.some(.block))
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityIdentifier("log-verdict")
+
+        Toggle(isOn: $filter.needsReview) {
+            Label(L.logFilterReview.t, systemImage: "eye")
+        }
+        .toggleStyle(.button)
+        .fixedSize()
+        .help(L.logReviewHelp.t)
+        .accessibilityIdentifier("log-review")
+
+        if model.isMonitoring || filter.wouldBlock || model.wouldBlockCount > 0 {
+            Toggle(isOn: $filter.wouldBlock) {
+                Label(L.logFilterWouldBlock.t, systemImage: "eye.slash")
+            }
+            .toggleStyle(.button)
+            .fixedSize()
+            .help(L.logWouldBlockHelp.t)
+            .accessibilityIdentifier("log-would-block")
+        }
+    }
+
+    @ViewBuilder
+    private var scopeControls: some View {
+        Picker(L.logPeriod.t, selection: $period) {
+            Text(L.periodAll.t).tag(Period.all)
+            Text(L.periodHour.t).tag(Period.hour)
+            Text(L.periodToday.t).tag(Period.today)
+            Text(L.periodWeek.t).tag(Period.week)
+        }
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityLabel(L.logPeriod.t)
+        .accessibilityIdentifier("log-period")
+
+        Picker(L.logApp.t, selection: $filter.appKey) {
+            Text(L.logAllApps.t).tag(String?.none)
+            ForEach(appChoices, id: \.key) { Text($0.name).tag(String?.some($0.key)) }
+        }
+        .labelsHidden()
+        .fixedSize()
+        .accessibilityLabel(L.logApp.t)
+        .accessibilityIdentifier("log-app")
+
+        TextField(L.logHost.t, text: Binding(get: { filter.host ?? "" }, set: { filter.host = $0.isEmpty ? nil : $0 }),
+                  prompt: Text(L.logHostPrompt.t))
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 170)
+            .accessibilityIdentifier("log-host")
+    }
+
+    @ViewBuilder
+    private func exportControls(count: Int) -> some View {
+        Text(L.logCount.f(count))
+            .lineLimit(1)
+            .fixedSize()
+            .font(.callout.monospacedDigit())
+            .foregroundStyle(Theme.textSecondary)
+            .contentTransition(.numericText())
+        Menu {
+            Button(L.logExport.t) {
+                export = CSVDocument(text: LogStore.csv(filteredEntries))
+                isExporting = true
+            }
+            Button(L.logExportHidden.t) {
+                export = CSVDocument(text: LogStore.csv(filteredEntries, hidingAddresses: true))
+                isExporting = true
+            }
+        } label: {
+            Label(L.logExport.t, systemImage: "square.and.arrow.up")
+        }
+        .menuStyle(.button)
+        .fixedSize()
+        .disabled(count == 0)
+        .help(L.logExportHelp.t)
+        .accessibilityIdentifier("log-export")
     }
 
     private var filteredEntries: [LogEntry] {
@@ -211,6 +265,10 @@ private struct LogRow: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: Theme.Space.s)
+            if entry.wouldBlock == true {
+                Chip(text: L.logFilterWouldBlock.t, symbol: "eye.slash", color: Theme.pending)
+                    .help(L.logWouldBlockHelp.t)
+            }
             if entry.needsReview {
                 Image(systemName: "eye").font(.caption).foregroundStyle(Theme.signal)
                     .help(L.logReviewHelp.t)

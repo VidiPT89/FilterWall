@@ -6,37 +6,60 @@ struct DashboardView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var range = TrafficRange.minute
     @State private var isConfirmingUnblock = false
+    /// The width the dashboard has, so its top row can stack when the window is narrow.
+    @State private var width: CGFloat = 1200
 
     var body: some View {
         ScrollView {
             VStack(spacing: Theme.Space.l) {
                 if model.isDemo { DemoBanner() }
-                if model.reviewCount > 0 { ReviewBanner(count: model.reviewCount) }
-                HStack(alignment: .top, spacing: Theme.Space.l) {
-                    hero
-                    statTiles.frame(maxWidth: 400)
+                if model.isOutOfSync { SyncBanner() }
+                if model.isMonitoring {
+                    MonitorBanner(count: model.wouldBlockCount)
+                } else if model.reviewCount > 0 {
+                    ReviewBanner(count: model.reviewCount)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .top, spacing: Theme.Space.l) {
-                    orbitCard
-                    RankingCard(title: L.dashTopApps.t, items: topApps, isApps: true).frame(width: 300)
+                if width < Self.narrowWidth {
+                    hero.frame(minHeight: 230)
+                    statTiles
+                } else {
+                    HStack(alignment: .top, spacing: Theme.Space.l) {
+                        hero
+                        statTiles.frame(maxWidth: 400)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(height: 380)
+                if width < Self.narrowWidth {
+                    orbitCard.frame(height: 380)
+                    RankingCard(title: L.dashTopApps.t, items: topApps, isApps: true).frame(height: 300)
+                } else {
+                    HStack(alignment: .top, spacing: Theme.Space.l) {
+                        orbitCard
+                        RankingCard(title: L.dashTopApps.t, items: topApps, isApps: true).frame(width: 300)
+                    }
+                    .frame(height: 380)
+                }
                 TrafficChartCard(range: $range)
                 HStack(alignment: .top, spacing: Theme.Space.l) {
                     VerdictChartCard(range: range)
                     RankingCard(title: L.dashTopHosts.t, items: topHosts, isApps: false)
                 }
                 .frame(height: 300)
-                HStack(alignment: .top, spacing: Theme.Space.l) {
+                if width < Self.narrowWidth {
                     recentCard
-                    blockedCard.frame(width: 360)
+                    blockedCard
+                } else {
+                    HStack(alignment: .top, spacing: Theme.Space.l) {
+                        recentCard
+                        blockedCard.frame(width: 360)
+                    }
                 }
             }
             .padding(Theme.Space.xl)
             .frame(maxWidth: 1500)
             .frame(maxWidth: .infinity)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .confirmationDialog(L.blockAllConfirmTitle.t, isPresented: $isConfirmingUnblock) {
             Button(L.blockAllConfirmButton.t) { model.setBlockAll(false) }
                 .accessibilityIdentifier("confirm-unblock")
@@ -64,11 +87,18 @@ struct DashboardView: View {
         let protection = model.protection
         let color: Color = switch protection {
         case .protected: model.isDemo ? Theme.pending : Theme.allowed
+        case .monitoring: Theme.signal
         case .paused: Theme.pending
         case .blockAll: Theme.blocked
         }
+        let mark: ShieldMark.Mode = switch protection {
+        case .protected: .protected
+        case .monitoring: .watching
+        case .paused: .paused
+        case .blockAll: .blockAll
+        }
         return HStack(spacing: Theme.Space.xl) {
-            ShieldMark(mode: protection == .protected ? .protected : (protection == .paused ? .paused : .blockAll))
+            ShieldMark(mode: mark)
                 .frame(width: 132, height: 132)
             VStack(alignment: .leading, spacing: Theme.Space.s) {
                 Label(heroTitle, systemImage: heroSymbol)
@@ -105,6 +135,7 @@ struct DashboardView: View {
     private var heroTitle: String {
         switch model.protection {
         case .protected: model.isDemo ? L.statusDemo.t : L.statusProtected.t
+        case .monitoring: L.statusMonitoring.t
         case .paused: L.statusPaused.t
         case .blockAll: L.statusBlockAll.t
         }
@@ -113,6 +144,7 @@ struct DashboardView: View {
     private var heroSymbol: String {
         switch model.protection {
         case .protected: model.isDemo ? "theatermasks.fill" : "checkmark.shield.fill"
+        case .monitoring: "eye.circle.fill"
         case .paused: "pause.circle.fill"
         case .blockAll: "lock.shield.fill"
         }
@@ -121,10 +153,14 @@ struct DashboardView: View {
     private var heroText: String {
         switch model.protection {
         case .protected: model.isDemo ? L.heroDemoText.t : L.heroProtectedText.t
+        case .monitoring: L.heroMonitoringText.t
         case .paused: model.pauseRemaining.map { L.heroPausedTimedText.f(Format.clock($0)) } ?? L.heroPausedText.t
         case .blockAll: L.heroBlockAllText.t
         }
     }
+
+    /// Below this width the hero and the four tiles no longer fit side by side.
+    private static let narrowWidth: CGFloat = 1060
 
     private var statTiles: some View {
         let rate = model.stats.currentRate(now: model.now)
@@ -216,6 +252,61 @@ struct DashboardView: View {
 
 /// Says plainly that nothing real is being filtered.
 /// Points at connections that were let through only because no rule covered them.
+/// Shown while the filter only watches: how much it would have blocked, and the way out.
+struct MonitorBanner: View {
+    @Environment(AppModel.self) private var model
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: Theme.Space.m) {
+            Image(systemName: "eye.circle.fill").font(.title3).foregroundStyle(Theme.signal)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L.monitorBannerTitle.t).font(.fwHeadline).foregroundStyle(Theme.text)
+                Text(L.monitorBannerText.f(count)).font(.callout).foregroundStyle(Theme.textSecondary)
+                    .contentTransition(.numericText())
+            }
+            Spacer()
+            Button(L.monitorShow.t) {
+                model.logShowsWouldBlock = true
+                model.section = .log
+            }
+            .buttonStyle(.fw(.secondary, compact: true))
+            .disabled(count == 0)
+            .accessibilityIdentifier("monitor-show")
+            Button(L.monitorStart.t) { model.setMonitoring(false) }
+                .buttonStyle(.fw(.primary, compact: true))
+                .accessibilityIdentifier("monitor-stop")
+        }
+        .padding(Theme.Space.m)
+        .fwCard(radius: Theme.Radius.medium, tint: Theme.signal)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("monitor-banner")
+    }
+}
+
+/// Shown when a change to the rules did not reach the real filter.
+struct SyncBanner: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: Theme.Space.m) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.title3).foregroundStyle(Theme.blocked)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L.syncBannerTitle.t).font(.fwHeadline).foregroundStyle(Theme.text)
+                Text(L.syncBannerText.t).font(.callout).foregroundStyle(Theme.textSecondary)
+            }
+            Spacer()
+            Button(L.diagRetry.t) { model.resendToFilter() }
+                .buttonStyle(.fw(.secondary, compact: true))
+                .accessibilityIdentifier("sync-retry")
+        }
+        .padding(Theme.Space.m)
+        .fwCard(radius: Theme.Radius.medium, tint: Theme.blocked)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("sync-banner")
+    }
+}
+
 struct ReviewBanner: View {
     @Environment(AppModel.self) private var model
     let count: Int

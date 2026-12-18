@@ -117,9 +117,13 @@ struct RuleTesterView: View {
     }
 
     private func explanation(_ decision: Decision) -> String {
-        if let rule = model.rule(decision.ruleID) { return L.testerByRule.f(RuleText.sentence(rule)) }
-        if let list = model.blocklist(decision.blocklistID) { return L.testerByList.f(list.name) }
+        let note = decision.wouldBlock ? " " + L.testerMonitorNote.t : ""
+        if let rule = model.rule(decision.ruleID) { return L.testerByRule.f(RuleText.sentence(rule)) + note }
+        if let list = model.blocklist(decision.blocklistID) { return L.testerByList.f(list.name) + note }
         switch decision.reason {
+        case .monitoring: return L.heroMonitoringText.t
+        case .defaultAction where decision.wouldBlock:
+            return L.testerDefault.f(model.activeProfile.displayName) + note
         case .blockAll: return L.reasonBlockAll.t
         case .paused: return L.heroPausedText.t
         case .system: return L.testerLocal.t
