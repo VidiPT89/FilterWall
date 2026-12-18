@@ -122,5 +122,8 @@ schemes:
         FilterWallUITests: [test]
     test:
       targets:
-        - FilterWallTests
-        - FilterWallUITests
+        # One runner at a time: the UI tests drive a real window and cannot share the keyboard.
+        - name: FilterWallTests
+          parallelizable: false
+        - name: FilterWallUITests
+          parallelizable: false

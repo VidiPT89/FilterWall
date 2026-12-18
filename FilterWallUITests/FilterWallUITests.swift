@@ -4,6 +4,8 @@ import XCTest
 @MainActor
 final class FilterWallUITests: XCTestCase {
     private var app: XCUIApplication!
+    /// How long to wait for the window to catch up. Generous, because a busy Mac is slow to redraw.
+    private let patience: TimeInterval = 20
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -31,29 +33,52 @@ final class FilterWallUITests: XCTestCase {
     }
 
     /// Waits for a control to carry a text, in its label or its value.
-    private func shows(_ id: String, _ text: String, timeout: TimeInterval = 5) -> Bool {
+    private func shows(_ id: String, _ text: String, timeout: TimeInterval = 20) -> Bool {
         let carries = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@ OR title CONTAINS %@", text, text, text)
         return app.descendants(matching: .any).matching(identifier: id).matching(carries).firstMatch.waitForExistence(timeout: timeout)
     }
 
-    /// Clicks the item of the menu that is open. The menu bar may hold a command with the same title.
-    private func chooseFromOpenMenu(_ title: String) {
+    /// Clicks the item of the menu that is open. The menu bar may hold a command with the same title,
+    /// so only an item that can be clicked counts. Says whether one turned up in time.
+    @discardableResult
+    private func chooseFromOpenMenu(_ title: String, within timeout: TimeInterval? = nil) -> Bool {
         let items = app.menuItems.matching(NSPredicate(format: "title == %@", title))
-        XCTAssertTrue(items.firstMatch.waitForExistence(timeout: 5))
-        let visible = items.allElementsBoundByIndex.last { $0.isHittable }
-        XCTAssertNotNil(visible, "no open menu offers \(title)")
-        visible?.click()
+        let deadline = Date().addingTimeInterval(timeout ?? patience)
+        while Date() < deadline {
+            if let visible = items.allElementsBoundByIndex.last(where: { $0.isHittable }) {
+                visible.click()
+                return true
+            }
+            usleep(200_000)
+        }
+        return false
     }
 
+    /// Opens an element's context menu and picks from it. A click that lands while the window is
+    /// still settling opens nothing, so it is tried again.
+    private func choose(_ title: String, fromMenuOf element: XCUIElement) {
+        for _ in 0..<3 {
+            element.rightClick()
+            if chooseFromOpenMenu(title, within: 4) { return }
+        }
+        XCTFail("the context menu never offered \(title)")
+    }
+
+    /// Goes to a section and waits until the window shows it.
     private func open(_ section: String) {
-        app.buttons["nav-" + section].click()
+        let arrived = app.windows.matching(NSPredicate(format: "title ==[c] %@", section)).firstMatch
+        for _ in 0..<3 {
+            app.buttons["nav-" + section].click()
+            if arrived.waitForExistence(timeout: 4) { return }
+        }
+        XCTFail("the window never showed \(section)")
     }
 
     func testStartsInDemoModeWithoutPresentation() {
         XCTAssertFalse(element("intro").exists)
         XCTAssertFalse(element("setup-guide").exists)
         XCTAssertTrue(element("demo-badge").exists)
-        XCTAssertTrue(element("protection-status").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("protection-status").waitForExistence(timeout: patience))
         snapshot("dashboard")
     }
 
@@ -65,29 +90,29 @@ final class FilterWallUITests: XCTestCase {
         XCTAssertTrue(element("apps-list").waitForExistence(timeout: 10))
         snapshot("apps")
         open("rules")
-        XCTAssertTrue(app.buttons["rules-new"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["rules-new"].waitForExistence(timeout: patience))
         snapshot("rules")
         open("log")
-        XCTAssertTrue(app.menuButtons["log-export"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuButtons["log-export"].waitForExistence(timeout: patience))
         snapshot("log")
         open("blocklists")
-        XCTAssertTrue(app.buttons["blocklists-import"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["blocklists-import"].firstMatch.waitForExistence(timeout: patience))
         snapshot("blocklists")
         open("dashboard")
-        XCTAssertTrue(element("protection-status").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("protection-status").waitForExistence(timeout: patience))
 
         // The same sections answer to Command-1…6.
         app.typeKey("4", modifierFlags: .command)
-        XCTAssertTrue(app.buttons["rules-new"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["rules-new"].waitForExistence(timeout: patience))
         app.typeKey("1", modifierFlags: .command)
-        XCTAssertTrue(element("protection-status").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("protection-status").waitForExistence(timeout: patience))
     }
 
     func testCreatesEditsAndDeletesRule() {
         open("rules")
         app.buttons["rules-new"].click()
         let save = app.buttons["editor-save"]
-        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertTrue(save.waitForExistence(timeout: patience))
 
         app.popUpButtons["editor-target-kind"].click()
         app.menuItems["A domain and its subdomains"].click()
@@ -101,41 +126,39 @@ final class FilterWallUITests: XCTestCase {
         save.click()
 
         let sentence = app.staticTexts["Blocks any app from connecting to *.uitest-domain.example on port 443"]
-        XCTAssertTrue(sentence.waitForExistence(timeout: 5))
+        XCTAssertTrue(sentence.waitForExistence(timeout: patience))
 
-        sentence.rightClick()
-        app.menuItems["Edit"].click()
-        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        choose("Edit", fromMenuOf: sentence)
+        XCTAssertTrue(save.waitForExistence(timeout: patience))
         let editedPort = app.textFields["editor-port"]
         editedPort.click()
         editedPort.typeKey("a", modifierFlags: .command)
         editedPort.typeText("8443")
         save.click()
         let edited = app.staticTexts["Blocks any app from connecting to *.uitest-domain.example on port 8443"]
-        XCTAssertTrue(edited.waitForExistence(timeout: 5))
+        XCTAssertTrue(edited.waitForExistence(timeout: patience))
 
-        edited.rightClick()
-        chooseFromOpenMenu("Delete")
-        XCTAssertTrue(edited.waitForNonExistence(timeout: 5))
+        choose("Delete", fromMenuOf: edited)
+        XCTAssertTrue(edited.waitForNonExistence(timeout: patience))
     }
 
     func testTestsAConnectionAgainstTheRules() {
         open("rules")
         app.buttons["rules-test"].click()
         let destination = app.textFields["tester-destination"]
-        XCTAssertTrue(destination.waitForExistence(timeout: 5))
+        XCTAssertTrue(destination.waitForExistence(timeout: patience))
         destination.click()
         destination.typeText("pixel.adgrid.example")
         // The demo rules block that domain for every app.
         XCTAssertTrue(shows("tester-result", "Would be blocked"))
         snapshot("rule-tester")
         app.buttons["tester-done"].click()
-        XCTAssertTrue(destination.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(destination.waitForNonExistence(timeout: patience))
     }
 
     func testPausesForAWhileAndResumes() {
         let pause = element("pause-menu")
-        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        XCTAssertTrue(pause.waitForExistence(timeout: patience))
         pause.click()
         // The menu bar has a command of the same name; this is the one in the menu just opened.
         pause.menuItems["Pause for 5 Minutes"].click()
@@ -150,11 +173,11 @@ final class FilterWallUITests: XCTestCase {
         app.menuItems["Monitor Only"].click()
         XCTAssertTrue(shows("protection-status", "Monitoring"))
         let stop = app.buttons["monitor-stop"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        XCTAssertTrue(stop.waitForExistence(timeout: patience))
         snapshot("monitoring")
         stop.click()
         XCTAssertTrue(shows("protection-status", "Demo mode"))
-        XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(stop.waitForNonExistence(timeout: patience))
     }
 
     func testSwitchesLanguageFromTheSidebar() {
@@ -167,7 +190,7 @@ final class FilterWallUITests: XCTestCase {
 
     func testAnswersAnAlert() {
         let alerts = app.buttons["toolbar-alerts"]
-        XCTAssertTrue(alerts.waitForExistence(timeout: 5))
+        XCTAssertTrue(alerts.waitForExistence(timeout: patience))
         // The scripted demo raises one alert from Quill Chat about a second after launch.
         sleep(3)
         alerts.click()
@@ -189,16 +212,16 @@ final class FilterWallUITests: XCTestCase {
         app.menuItems["Settings…"].click()
         // Settings reopens on the tab last used, so go to the first one.
         let general = app.toolbars.buttons["General"]
-        XCTAssertTrue(general.waitForExistence(timeout: 5))
+        XCTAssertTrue(general.waitForExistence(timeout: patience))
         general.click()
         let portuguese = app.radioButtons["Português (PT-PT)"]
-        XCTAssertTrue(portuguese.waitForExistence(timeout: 5))
+        XCTAssertTrue(portuguese.waitForExistence(timeout: patience))
         portuguese.click()
         XCTAssertTrue(shows("nav-connections", "Ligações"))
         snapshot("settings-pt")
 
         // The appearance choices are now in Portuguese too.
-        XCTAssertTrue(app.radioButtons["Claro"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.radioButtons["Claro"].waitForExistence(timeout: patience))
         app.radioButtons["Claro"].click()
         snapshot("settings-light")
         app.radioButtons["Escuro"].click()
@@ -210,15 +233,15 @@ final class FilterWallUITests: XCTestCase {
 
     func testBlockAllNeedsConfirmationToSwitchOff() {
         let blockAll = app.buttons["block-all"].firstMatch
-        XCTAssertTrue(blockAll.waitForExistence(timeout: 5))
+        XCTAssertTrue(blockAll.waitForExistence(timeout: patience))
         blockAll.click()
-        XCTAssertTrue(app.staticTexts["Everything blocked"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Everything blocked"].firstMatch.waitForExistence(timeout: patience))
         snapshot("block-all")
 
         app.buttons["block-all"].firstMatch.click()
         let confirm = app.buttons["confirm-unblock"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.waitForExistence(timeout: patience))
         confirm.click()
-        XCTAssertTrue(app.staticTexts["Everything blocked"].firstMatch.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Everything blocked"].firstMatch.waitForNonExistence(timeout: patience))
     }
 }
