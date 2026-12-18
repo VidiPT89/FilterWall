@@ -1,93 +1,120 @@
-# 🧱 FilterWall
+<p align="center"><img src="docs/icon.png" width="160" alt="FilterWall app icon"></p>
 
-> Every connection, in view. The decision is yours.
+# 🛡️ FilterWall
 
-[![Report Bug](https://img.shields.io/badge/Report-Bug-red)](https://github.com/VidiPT89/FilterWall/issues)
-[![Request Feature](https://img.shields.io/badge/Request-Feature-blue)](https://github.com/VidiPT89/FilterWall/issues)
-[![macOS](https://img.shields.io/badge/macOS-14%2B-black)](https://github.com/VidiPT89/FilterWall)
+> Every connection your Mac makes, in plain sight. A native firewall for macOS: watch the traffic live, decide app by app, and shut the door with one click.
+
+[![Report Bug](https://img.shields.io/badge/Report-Bug-red)](https://github.com/VidiPT89/FilterWall/issues) [![Request Feature](https://img.shields.io/badge/Request-Feature-blue)](https://github.com/VidiPT89/FilterWall/issues) [![macOS](https://github.com/VidiPT89/FilterWall/actions/workflows/macos.yml/badge.svg)](https://github.com/VidiPT89/FilterWall/actions/workflows/macos.yml)
+
+<p align="center">
+  <img src="docs/screenshots/dashboard.png" width="49%" alt="Dashboard with the protection state, traffic and the network view">
+  <img src="docs/screenshots/alerts.png" width="49%" alt="Connection alerts asking to allow or block">
+  <img src="docs/screenshots/connections.png" width="49%" alt="Live list of connections">
+  <img src="docs/screenshots/rules.png" width="49%" alt="Rules written as plain sentences">
+</p>
 
 ## ✨ Features
 
-- ✅ Live view of the connections this Mac opens, with the app, destination, port, protocol and direction
-- ✅ Connection alert when an app or a background process reaches the network without a rule, with Allow and Deny
-- ✅ Silent mode: new connections are allowed, or denied, without an alert, and stay ready to review
-- ✅ Rules for an app, domain, address, port, protocol and direction, permanent or temporary
-- ✅ Rule groups, profiles for Home, Work and Travel, and optional profile switching when the Mac joins a known Wi-Fi network
-- ✅ Local blocklists for advertising, tracking, malware and fraud, plus lists you create or import
-- ✅ Activity log kept on this Mac, with filters and CSV export
-- ✅ Menu bar panel with protection state, recent traffic, pending decisions and quick controls
-- ✅ A short opening presentation with the app mark, then the main window
-- ✅ Language button for Portuguese (Portugal) and English, switchable immediately
-- ✅ Dark, light and system appearance, in Settings
-- ✅ Entirely local, with no accounts, analytics or third-party dependencies
+- ✅ Live connections: every flow as it opens, with the app, its icon, the host, port, protocol, direction and the verdict it got
+- ✅ Per-app rules: allow or block an app altogether, or only for a host, a domain and its subdomains, an address or range, a port or a protocol, incoming or outgoing; each rule reads as a plain sentence
+- ✅ Connection alerts: when an app with no rule reaches out, a card asks what to do, with Allow or Block, once, until the app quits, or forever, and a countdown to the default answer
+- ✅ Silent mode: no alerts, with a default of allow or block that you choose, and everything still written to the log
+- ✅ Block All: one switch that cuts every connection at once, in the window and in the menu bar, plus a pause for when you need the filter out of the way
+- ✅ Profiles: Home, Work and Public Wi-Fi out of the box, each with its own rules, plus your own; switch in one click
+- ✅ Blocklists: import files of hosts in the usual `hosts` or plain domain format and block them for every app
+- ✅ Apps are recognised by their code signature, not by their name, so a renamed copy does not inherit another app's rules
+- ✅ Traffic charts: data in and out over the last minute, hour and day, and the apps that talk the most
+- ✅ An animated network view: your Mac in the centre, apps around it, and connections flowing in the colour of their verdict
+- ✅ Timeline log with search and filters by app, host, verdict and time, and export to CSV
+- ✅ Menu bar companion: protection state, a live sparkline, the latest connections, profile switch and Block All
+- ✅ Guided setup that walks through enabling the system extension and the network filter
+- ✅ Demo mode with simulated traffic, clearly labelled, to explore the app before the filter is enabled
+- ✅ Import and export rules and profiles as JSON
+- ✅ Launch at login, optional
+- ✅ A short opening presentation, then straight into the dashboard
+- ✅ Runtime language switch: Português (PT-PT) and English, independent of the system language
+- ✅ Dark mode, Light mode and System mode
+- ✅ Colour identity taken from the logo: burnt orange, amber and signal blue on near-black
+- ✅ VoiceOver labels, full keyboard navigation and Reduce Motion support
+- ✅ Everything stays on the Mac: no accounts, no ads and no analytics
 
 ## 🛠️ Tech Stack
 
-| Category | Technology |
-|----------|------------|
-| Language | Swift 5.9 |
-| Interface | SwiftUI, AppKit |
-| Connections | macOS socket table, local name cache |
-| Enforcement | Packet filter anchor, after administrator approval |
-| Preferences | UserDefaults |
-| Build | Swift Package Manager |
-| Tests | XCTest, GitHub Actions |
-| Platform | macOS 14 or later |
+| Category     | Technology                                                  |
+| ------------ | ----------------------------------------------------------- |
+| Language     | Swift                                                       |
+| UI           | SwiftUI, Canvas and Swift Charts                            |
+| Filtering    | NetworkExtension content filter, as a System Extension      |
+| Architecture | Observation, with a UI-free rule engine                     |
+| IPC          | XPC between the app and the extension                       |
+| Storage      | JSON files in the App Group container, on device            |
+| Project      | XcodeGen                                                    |
+| Min. macOS   | 14.0 (Sonoma), Apple silicon and Intel                      |
 
 ## 🚀 Quick Start
 
 ### Prerequisites
 
-- macOS 14 or later
-- Xcode 15 or later, with command line tools selected
+- macOS 14+ with Xcode 16+
+- A paid Apple Developer Program team to run the real filter: the Network Extension and System Extension entitlements are not available to free accounts. Without one, the app still builds and runs in Demo mode
+- [XcodeGen](https://github.com/yonaskolb/XcodeGen) only if you change `project.yml` (`brew install xcodegen`)
 
 ### Installation
 
 ```bash
 git clone https://github.com/VidiPT89/FilterWall.git
 cd FilterWall
-scripts/install.sh
+open FilterWall.xcodeproj
 ```
 
-`scripts/install.sh` builds the app, installs it in `/Applications` (replacing an older copy) and opens it. To build without installing, run `scripts/build-app.sh` and open `build/FilterWall.app`. The app uses an ad hoc local signature; distribution outside your own Mac requires Developer ID signing and notarization, which this repository does not include.
-
-For development, open `Package.swift` in Xcode or use `swift run`.
+Set your own team in `DEVELOPMENT_TEAM` in `project.yml` (then `xcodegen generate`) or under Signing & Capabilities, for both the app and the extension. Select the `FilterWall` scheme and run with `⌘R`. macOS only activates a system extension from an app inside `/Applications`; the setup guide offers to move the app there before enabling the filter.
 
 ## 📖 Usage
 
-1. The opening presentation fades into the main window. It shows the creator, [ividi.dev](https://ividi.dev/) and [GitHub](https://github.com/VidiPT89/), and can be skipped.
-2. The language button switches Portuguese (Portugal) and English immediately. Appearance, Dark, Light or System, is in **Settings**.
-3. **Overview** shows protection state, traffic, waiting decisions and the apps using the network now.
-4. **Connections** lists live traffic. Choose a row to allow, deny or create a rule.
-5. When a new connection has no rule, the alert asks what to do. Silent mode records the decision for later review.
-6. **Rules**, **Lists** and **Activity** hold the decisions, the blocklists and the log. The log stays on this Mac.
-7. The menu bar icon keeps protection available when the window is closed. `⌘,` opens Settings.
+On first launch, the setup guide asks you to allow the system extension in **System Settings** and then to allow FilterWall to filter network content, or lets you look around in **Demo mode** first. From then on the **Dashboard** shows the protection state, the traffic of the moment and the network view. **Connections** lists every flow as it happens; click one to see its details and turn it into a rule. **Rules** is where you add, edit, switch off and remove rules, app by app. **Log** keeps the history, with search and filters. **Blocklists** imports and manages lists of hosts.
 
-Blocking uses the macOS packet filter after you approve it once. If that approval is declined, FilterWall keeps monitoring and says that blocking is off. This build enforces destination rules through that packet filter. Per-app filtering at the system content-filter level needs Apple's Network Extension entitlement, which this repository does not include.
+When an app with no rule opens a connection, an alert asks you to allow or block it and for how long. If you would rather not be asked, turn on **Silent mode** and choose the default. **Block All** stops everything until you switch it off. The menu bar icon gives you the state, the latest connections, the profiles and Block All without opening the window.
+
+**Settings** is where you choose Português (PT-PT) or English, Dark, Light or System appearance, the default action, alerts and notifications, launch at login, import and export rules, and open the [privacy policy](PRIVACY.md): the app collects no data.
 
 ## 🧪 Testing
 
+Run the core checks:
+
 ```bash
-swift test
-scripts/build-app.sh
+./scripts/test.sh
 ```
 
-Tests cover rule priority, domain matching, temporary rules, profiles, blocklists, rule import and export, the generated packet-filter anchor, and that every user-facing string exists in Portuguese (Portugal) and English. The administrator-authorized packet filter itself is not invoked by automated tests.
+The checks cover rule matching (app, host, domain and subdomains, addresses and ranges, port, protocol and direction), rule priority, temporary rules and their expiry, silent mode defaults, Block All, profiles, blocklist parsing, the log and its filters, traffic statistics, import and export, saves and that every user-facing string exists in both languages.
 
-## 🔒 Privacy
+Run the Xcode unit and UI tests:
 
-See the full [privacy policy](PRIVACY.md). Connections, rules and the activity log stay on this Mac. FilterWall has no account, analytics or application server.
+```bash
+xcodebuild test -project FilterWall.xcodeproj -scheme FilterWall \
+  -destination 'platform=macOS'
+```
+
+The UI tests start the app with `-uiTesting`, which uses a clean, separate store in English, runs in Demo mode and skips the opening presentation. They drive the real window, so macOS asks once for permission to automate the Mac. To run the unit tests alone, add `-only-testing:FilterWallTests`.
+
+Build the app:
+
+```bash
+xcodebuild -project FilterWall.xcodeproj -scheme FilterWall \
+  -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build
+```
+
+The real filter needs a signed build and should be checked on a Mac with the system extension enabled.
 
 ## 📄 License
 
-Distributed under the MIT License. See [LICENSE](LICENSE) for details. The license is repository documentation and is not included in the app interface or bundle.
+Distributed under the MIT License. See [LICENSE](LICENSE) for details.
 
 ## 👨‍💻 Author
 
 **David Arsénio Martins**
 
-- 🌐 Website: [ividi.dev](https://ividi.dev/)
-- 🐙 GitHub: [@VidiPT89](https://github.com/VidiPT89/)
+🌐 Website: [ividi.dev](https://ividi.dev/)
+🐙 GitHub: [@VidiPT89](https://github.com/VidiPT89/)
 
 ## 🤝 Contributing
 
@@ -96,4 +123,4 @@ Issues and feature requests are welcome on the [issues page](https://github.com/
 ---
 
 <p align="center">Developed by <a href="https://ividi.dev/">David Arsénio Martins</a></p>
-<p align="center">⭐ If you like this project, give it a star!</p>
+<p align="center">If you like this project, consider giving it a ⭐</p>
