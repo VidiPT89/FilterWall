@@ -297,7 +297,7 @@ final class FilterCore: @unchecked Sendable {
             FilterStatus(startedAt: startedAt, rules: engine.config.rules.count,
                          blocklistHosts: blocklists.reduce(0) { $0 + ($1.isEnabled ? $1.hosts.count : 0) },
                          waiting: pending.count, open: open.count, handled: handled,
-                         isMonitoring: engine.config.isMonitoring)
+                         isMonitoring: engine.config.isMonitoring, unidentified: resolver.missCounts())
         }
     }
 

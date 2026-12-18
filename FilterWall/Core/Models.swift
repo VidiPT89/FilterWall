@@ -296,6 +296,8 @@ struct FilterStatus: Codable, Equatable, Sendable {
     /// Connections decided since the filter started.
     var handled = 0
     var isMonitoring = false
+    /// How often the filter could not tell which program owned a connection, by the step that failed.
+    var unidentified: [String: Int]?
 }
 
 struct LogEntry: Codable, Identifiable, Hashable, Sendable {
