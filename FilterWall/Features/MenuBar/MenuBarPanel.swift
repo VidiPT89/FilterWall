@@ -99,7 +99,7 @@ struct MenuBarPanel: View {
     private var status: String {
         switch model.protection {
         case .blockAll: L.statusBlockAll.t
-        case .paused: L.statusPaused.t
+        case .paused: model.pauseRemaining.map { L.statusPausedFor.f(Format.clock($0)) } ?? L.statusPaused.t
         case .protected: model.isDemo ? L.statusDemo.t : L.statusProtected.t
         }
     }
@@ -172,6 +172,7 @@ struct MenuBarPanel: View {
                 .controlSize(.small)
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack {
+                PauseMenu()
                 if !model.alerts.isEmpty {
                     Button(L.alertsPending.f(model.alerts.count)) { openMain() }
                         .buttonStyle(.fw(.secondary, compact: true))

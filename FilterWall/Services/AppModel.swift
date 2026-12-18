@@ -4,7 +4,22 @@ import SwiftUI
 
 /// How long an answer to an alert should last.
 enum AlertDuration: String, CaseIterable, Sendable {
-    case once, untilQuit, forever
+    case once, minutes15, hour, untilQuit, forever
+
+    func lifetime(from now: Date) -> RuleLifetime? {
+        switch self {
+        case .once: nil
+        case .minutes15: .until(now.addingTimeInterval(15 * 60))
+        case .hour: .until(now.addingTimeInterval(3600))
+        case .untilQuit: .untilQuit
+        case .forever: .forever
+        }
+    }
+}
+
+/// How long a pause of the protection lasts.
+enum PauseLength: Int, CaseIterable, Sendable {
+    case minutes5 = 300, minutes15 = 900, hour = 3600, untilResumed = 0
 }
 
 /// What an answer to an alert should cover.
@@ -21,7 +36,7 @@ final class AppModel {
     }
 
     enum Section: String, CaseIterable, Identifiable, Sendable {
-        case dashboard, connections, rules, log, blocklists
+        case dashboard, connections, apps, rules, log, blocklists
 
         var id: String { rawValue }
     }
@@ -60,7 +75,14 @@ final class AppModel {
         let id = UUID()
         var text: String
         var isError = false
+        /// Offers to bring back the rules that were just deleted.
+        var canUndo = false
     }
+
+    /// The connection being tried out in the rule tester, when its sheet is open.
+    var isTestingRules = false
+    /// Set by the dashboard so the log opens on the connections to review.
+    var logShowsReview = false
 
     @ObservationIgnored var onAlertsChanged: (() -> Void)?
     @ObservationIgnored private var backend: any FilterBackend
@@ -71,6 +93,8 @@ final class AppModel {
     @ObservationIgnored private var seconds = 0
     @ObservationIgnored private let notifier = BlockNotifier()
     @ObservationIgnored private var quitObserver: NSObjectProtocol?
+    @ObservationIgnored private var deletedRules: [(index: Int, rule: Rule)] = []
+    @ObservationIgnored private var usageIsDirty = false
 
     private static let stateFile = "state.json"
     private static let blocklistsFile = "blocklists.json"
@@ -268,6 +292,13 @@ final class AppModel {
         stats.record(at: date, allowed: isBlocked ? 0 : 1, blocked: isBlocked ? 1 : 0)
         let entry = LogEntry(flow: flow, now: date)
         log.append(entry)
+        if let ruleID = flow.ruleID {
+            var usage = saved.ruleUsage?[ruleID] ?? RuleUsage()
+            usage.count += 1
+            usage.lastUsed = date
+            saved.ruleUsage = (saved.ruleUsage ?? [:]).merging([ruleID: usage]) { _, new in new }
+            usageIsDirty = true
+        }
         guard isBlocked else { return }
         persist(entry)
         if let list = flow.blocklistID {
@@ -303,7 +334,12 @@ final class AppModel {
         now = Date()
         seconds += 1
         stats.rollDay(now: now)
+        if saved.isPaused, let end = saved.pausedUntil, now >= end { setPaused(false) }
         guard seconds % 20 == 0 else { return }
+        if usageIsDirty {
+            usageIsDirty = false
+            scheduleSave()
+        }
         if !RuleEngine.removeExpired(from: &saved.activeProfile.rules, now: now).isEmpty { configDidChange() }
         if log.trim(now: now) { rewriteLog() }
         if seconds % 60 == 0, mode == .live { try? store.save(stats, as: Self.statsFile) }
@@ -326,7 +362,7 @@ final class AppModel {
 
     var protection: Protection {
         if saved.isBlockAll { return .blockAll }
-        return saved.isPaused ? .paused : .protected
+        return saved.config.isPaused(at: now) ? .paused : .protected
     }
 
     var rules: [Rule] { saved.activeProfile.rules }
@@ -366,7 +402,21 @@ final class AppModel {
 
     func setPaused(_ on: Bool) {
         saved.isPaused = on
+        saved.pausedUntil = nil
         configDidChange()
+    }
+
+    /// Pauses for a set time; the filter resumes by itself even if the app is closed.
+    func pause(for length: PauseLength) {
+        saved.isPaused = true
+        saved.pausedUntil = length == .untilResumed ? nil : Date().addingTimeInterval(TimeInterval(length.rawValue))
+        configDidChange()
+    }
+
+    /// Seconds left of a timed pause, or `nil` when not paused or paused until resumed.
+    var pauseRemaining: TimeInterval? {
+        guard saved.isPaused, let end = saved.pausedUntil else { return nil }
+        return max(0, end.timeIntervalSince(now))
     }
 
     func setSilent(_ on: Bool) {
@@ -432,8 +482,87 @@ final class AppModel {
     }
 
     func deleteRules(_ ids: Set<UUID>) {
+        let removed = saved.activeProfile.rules.enumerated().filter { ids.contains($0.element.id) }
+        guard !removed.isEmpty else { return }
+        deletedRules = removed.map { ($0.offset, $0.element) }
         saved.activeProfile.rules.removeAll { ids.contains($0.id) }
+        for id in ids { saved.ruleUsage?[id] = nil }
         configDidChange()
+        notice = Notice(text: L.rulesDeleted.f(removed.count), canUndo: true)
+    }
+
+    /// Puts back the rules removed by the last delete, where they were.
+    func undoDelete() {
+        guard !deletedRules.isEmpty else { return }
+        for item in deletedRules where !saved.activeProfile.rules.contains(where: { $0.id == item.rule.id }) {
+            saved.activeProfile.rules.insert(item.rule, at: min(item.index, saved.activeProfile.rules.count))
+        }
+        deletedRules = []
+        notice = nil
+        configDidChange()
+    }
+
+    /// Rules that can never apply because another rule with the same conditions wins.
+    var ruleConflicts: [UUID: RuleEngine.Conflict] {
+        RuleEngine.conflicts(in: rules, now: now)
+    }
+
+    func usage(of ruleID: UUID) -> RuleUsage? {
+        saved.ruleUsage?[ruleID]
+    }
+
+    /// What would happen to a connection right now, without touching the network.
+    func test(_ request: FlowRequest) -> Decision {
+        RuleEngine(config: saved.config, blocklists: blocklists).evaluate(request, now: Date())
+    }
+
+    // MARK: Apps
+
+    func policy(for app: AppIdentity) -> AppPolicy {
+        AppPolicy.of(appKey: app.key, in: rules, now: now)
+    }
+
+    /// Allows or blocks everything an app does, or goes back to asking when `action` is `nil`.
+    /// Rules for single destinations are kept: they are more specific and still win.
+    func setPolicy(_ action: RuleAction?, for app: AppIdentity) {
+        saved.activeProfile.rules.removeAll { $0.app?.key == app.key && $0.coversWholeApp }
+        if let action { saved.activeProfile.rules.insert(Rule(app: app, action: action), at: 0) }
+        configDidChange()
+    }
+
+    /// Every app with rules or activity, with what it did. Apps seen most recently come first.
+    var appActivity: [(app: AppIdentity, activity: AppActivity)] {
+        var identities: [String: AppIdentity] = [:]
+        for app in knownApps { identities[app.key] = app }
+        var result: [(AppIdentity, AppActivity)] = []
+        var seen = Set<String>()
+        for item in AppActivity.summarize(log.entries) {
+            let app = identities[item.key] ?? AppIdentity(signingID: item.key, name: item.name)
+            result.append((app, item))
+            seen.insert(item.key)
+        }
+        for app in identities.values.sorted(by: { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending })
+        where !seen.contains(app.key) {
+            result.append((app, AppActivity(key: app.key, name: app.name)))
+        }
+        return result
+    }
+
+    /// How many logged connections were allowed without any rule.
+    var reviewCount: Int {
+        log.entries.reduce(0) { $0 + ($1.needsReview ? 1 : 0) }
+    }
+
+    /// Starts a rule from a line of the log.
+    func draftRule(from entry: LogEntry) {
+        let app = knownApps.first { $0.key == entry.appKey } ?? AppIdentity(signingID: entry.appKey, name: entry.appName)
+        var rule = Rule(app: app, action: entry.action == .block ? .allow : .block)
+        rule.target = HostName.isValid(entry.host) ? .host(HostName.normalize(entry.host)) : .addresses(entry.address)
+        rule.ports = PortRange(entry.port)
+        rule.proto = entry.proto == .other ? nil : entry.proto
+        rule.direction = entry.direction
+        ruleDraft = RuleDraft(rule: rule, isNew: true)
+        section = .rules
     }
 
     func setRule(_ id: UUID, enabled: Bool) {
@@ -496,7 +625,7 @@ final class AppModel {
     // MARK: Alerts
 
     func answer(_ flow: Flow, action: RuleAction, duration: AlertDuration, scope: AlertScope) {
-        if duration != .once {
+        if let lifetime = duration.lifetime(from: Date()) {
             var rule = Rule(app: flow.app, action: action)
             switch scope {
             case .anyDestination:
@@ -507,7 +636,7 @@ final class AppModel {
                 rule.target = flow.host.map { .host(HostName.normalize($0)) } ?? .addresses(flow.address)
                 rule.ports = PortRange(flow.port)
             }
-            rule.lifetime = duration == .untilQuit ? .untilQuit : .forever
+            rule.lifetime = lifetime
             saved.activeProfile.rules.insert(rule, at: 0)
             configDidChange()
         }
@@ -521,7 +650,7 @@ final class AppModel {
     }
 
     func alertDeadline(_ flow: Flow) -> Date {
-        flow.startedAt.addingTimeInterval(saved.alertTimeout)
+        flow.decideBy ?? flow.startedAt.addingTimeInterval(saved.config.decisionTimeout(for: flow.proto))
     }
 
     // MARK: Blocklists

@@ -16,6 +16,8 @@ struct AlertStackView: View {
 
     var body: some View {
         let groups = grouped
+        // The floating panel stays small; the popover in the window has room for one more.
+        let limit = isInPanel ? 2 : 3
         VStack(spacing: Theme.Space.m) {
             if groups.isEmpty, !isInPanel {
                 VStack(spacing: Theme.Space.s) {
@@ -29,14 +31,14 @@ struct AlertStackView: View {
                 .padding(Theme.Space.xl)
                 .accessibilityIdentifier("alerts-empty")
             }
-            ForEach(Array(groups.prefix(4).enumerated()), id: \.element.id) { index, group in
+            ForEach(Array(groups.prefix(limit).enumerated()), id: \.element.id) { index, group in
                 AlertCard(app: group.app, flows: group.flows, isFirst: index == 0, isInPanel: isInPanel)
                     .transition(reduceMotion ? .opacity : .asymmetric(
                         insertion: .move(edge: .top).combined(with: .opacity),
                         removal: .scale(scale: 0.92).combined(with: .opacity)))
             }
-            if groups.count > 4 {
-                Text(L.alertsMore.f(groups.count - 4))
+            if groups.count > limit {
+                Text(L.alertsMore.f(groups.count - limit))
                     .font(.caption.weight(.medium))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, Theme.Space.m)
@@ -91,12 +93,15 @@ private struct AlertCard: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    CountdownRing(deadline: model.alertDeadline(flow), total: model.saved.alertTimeout)
+                    CountdownRing(deadline: model.alertDeadline(flow), total: model.saved.config.decisionTimeout(for: flow.proto))
                 }
+                insight(for: flow)
                 signature
                 HStack(spacing: Theme.Space.s) {
                     Picker(L.alertDuration.t, selection: $duration) {
                         Text(L.lifetimeOnce.t).tag(AlertDuration.once)
+                        Text(L.lifetime15.t).tag(AlertDuration.minutes15)
+                        Text(L.lifetime1h.t).tag(AlertDuration.hour)
                         Text(L.lifetimeUntilQuit.t).tag(AlertDuration.untilQuit)
                         Text(L.lifetimeForever.t).tag(AlertDuration.forever)
                     }
@@ -127,6 +132,31 @@ private struct AlertCard: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L.alertAccessibility.f(app.name, flow.displayHost))
         }
+    }
+
+    /// What the connection seems to be and what blocking it may cost, worked out locally.
+    private func insight(for flow: Flow) -> some View {
+        let kind = InsightText.kind(of: flow)
+        return HStack(alignment: .top, spacing: Theme.Space.s) {
+            Image(systemName: InsightText.symbol(kind))
+                .font(.callout)
+                .foregroundStyle(kind == .tracking ? Theme.pending : Theme.signal)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(InsightText.summary(kind)).font(.callout).foregroundStyle(Theme.text)
+                Text(InsightText.cost(kind)).font(.caption).foregroundStyle(Theme.textSecondary)
+                if flow.proto != .tcp, model.saved.alertTimeout > FilterConfig.datagramDecisionLimit {
+                    Text(L.alertUdpNote.t).font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(Theme.Space.s)
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous).fill(Theme.text.opacity(0.05)))
+        .help(L.insightNote.t)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("alert-insight")
     }
 
     @ViewBuilder

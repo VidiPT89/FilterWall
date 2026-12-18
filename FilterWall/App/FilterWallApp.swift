@@ -106,6 +106,11 @@ struct AppCommands: Commands {
                 .keyboardShortcut("s", modifiers: [.command, .shift])
             Toggle(L.pauseProtection.t, isOn: Binding(get: { model.saved.isPaused }, set: { model.setPaused($0) }))
                 .keyboardShortcut("p", modifiers: [.command, .shift])
+            Menu(L.pauseProtection.t) {
+                Button(L.pause5.t) { model.pause(for: .minutes5) }
+                Button(L.pause15.t) { model.pause(for: .minutes15) }
+                Button(L.pause60.t) { model.pause(for: .hour) }
+            }
             Divider()
             Button(L.menuAllowPending.t) { model.answerOldestAlert(.allow) }
                 .keyboardShortcut("a", modifiers: [.command, .option])
@@ -145,6 +150,7 @@ extension AppModel.Section {
         switch self {
         case .dashboard: L.navDashboard.t
         case .connections: L.navConnections.t
+        case .apps: L.navApps.t
         case .rules: L.navRules.t
         case .log: L.navLog.t
         case .blocklists: L.navBlocklists.t
@@ -155,6 +161,7 @@ extension AppModel.Section {
         switch self {
         case .dashboard: "gauge.with.dots.needle.67percent"
         case .connections: "point.3.connected.trianglepath.dotted"
+        case .apps: "square.grid.2x2.fill"
         case .rules: "checklist"
         case .log: "clock.arrow.circlepath"
         case .blocklists: "hand.raised.fill"

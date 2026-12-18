@@ -59,6 +59,18 @@ enum L: String, CaseIterable, Sendable {
     case setupPrivacyPoint3, setupExtensionTitle, setupExtensionText, setupActivate, setupApprovalPath, setupOpenSettings, setupUnavailable, setupMoveText
     case setupMoveButton, setupFilterTitle, setupFilterText, setupAllowFilter, setupBehaviourTitle, setupBehaviourText, setupDoneTitle, setupDoneText
     case setupDoneDemoText
+    case navApps, appsSearch, appsFilter, appsFilterAllowed, appsFilterBlocked, appsFilterAsking, appsCount, appsSortRecent
+    case appsSortBlocked, appsEmptyTitle, appsEmptyText, appsNoActivity, appsDetail, appsPolicyAsk, appsPolicyDefault, appsPolicyAllow
+    case appsPolicyBlock, appsPolicyCustom, appsSetAllow, appsSetBlock, appsSetAsk, appsNewRule, appsShowConnections, flowShowInFinder
+    case pause5, pause15, pause60, pauseUntilResumed, resumeIn, heroPausedTimedText, statusPausedFor, rulesDeleted
+    case undo, ruleUsedNever, ruleUsed, ruleConflictDuplicate, ruleConflictOverridden, rulesTest, testerTitle, testerSubtitle
+    case testerPickApp, testerDestination, testerDone, testerIncomplete, testerAllowed, testerBlocked, testerAsk, testerByRule
+    case testerByList, testerLocal, testerDefault, testerNoRule, editorBroadBlock, editorBroadAllow, lifetime15, lifetime1h
+    case alertUdpNote, logFilterReview, logReviewHelp, dashReviewTitle, dashReviewText, dashReviewButton, dashBlockedRecent, dashBlockedEmpty
+    case kindWeb, kindSecureWeb, kindMail, kindNameLookup, kindTimeSync, kindPush, kindFileSharing, kindRemoteLogin
+    case kindScreenSharing, kindPrinting, kindCalls, kindLocalDiscovery, kindTracking, kindSoftwareUpdate, kindLocalNetwork, kindIncoming
+    case kindUnknown, costWeb, costMail, costNameLookup, costPush, costSharing, costCalls, costTracking
+    case costUpdate, costIncoming, costUnknown, insightNote
 }
 
 /// The text for each key, in English and in Portuguese (Portugal).
@@ -72,7 +84,7 @@ enum Strings {
 
     static let table: [L: Pair] = {
         var all: [L: Pair] = [:]
-        for part in [part0, part1, part2, part3, part4, part5, part6] { all.merge(part) { first, _ in first } }
+        for part in [part0, part1, part2, part3, part4, part5, part6, part7] { all.merge(part) { first, _ in first } }
         return all
     }()
 
@@ -440,5 +452,100 @@ enum Strings {
         .setupDoneTitle: ("All set", "Tudo pronto"),
         .setupDoneText: ("FilterWall is protecting this Mac. The first alerts will help you build your rules.", "O FilterWall está a proteger este Mac. Os primeiros alertas vão ajudar-te a criar as tuas regras."),
         .setupDoneDemoText: ("The filter is not on yet, so you will start in Demo mode with simulated traffic. You can turn the filter on later in Settings.", "O filtro ainda não está ligado, por isso vais começar em Modo Demo, com tráfego simulado. Podes ligar o filtro mais tarde nas Definições."),
+    ]
+
+    private static let part7: [L: Pair] = [
+        .navApps: ("Apps", "Aplicações"),
+        .appsSearch: ("Search apps", "Pesquisar apps"),
+        .appsFilter: ("Show", "Mostrar"),
+        .appsFilterAllowed: ("Allowed", "Permitidas"),
+        .appsFilterBlocked: ("Blocked", "Bloqueadas"),
+        .appsFilterAsking: ("No rule", "Sem regra"),
+        .appsCount: ("Apps: %ld", "Apps: %ld"),
+        .appsSortRecent: ("Most recent", "Mais recentes"),
+        .appsSortBlocked: ("Most blocked", "Mais bloqueadas"),
+        .appsEmptyTitle: ("No apps yet", "Ainda sem apps"),
+        .appsEmptyText: ("Apps appear here as soon as they use the network or get a rule.", "As apps aparecem aqui assim que usarem a rede ou tiverem uma regra."),
+        .appsNoActivity: ("No activity recorded", "Sem atividade registada"),
+        .appsDetail: ("Destinations: %1$ld · last seen %2$@ ago", "Destinos: %1$ld · vista há %2$@"),
+        .appsPolicyAsk: ("Asks every time", "Pergunta sempre"),
+        .appsPolicyDefault: ("No rule: %@", "Sem regra: %@"),
+        .appsPolicyAllow: ("Always allowed", "Sempre permitida"),
+        .appsPolicyBlock: ("Always blocked", "Sempre bloqueada"),
+        .appsPolicyCustom: ("Own rules: %ld", "Regras próprias: %ld"),
+        .appsSetAllow: ("Allow Everything", "Permitir tudo"),
+        .appsSetBlock: ("Block Everything", "Bloquear tudo"),
+        .appsSetAsk: ("Ask Again", "Voltar a perguntar"),
+        .appsNewRule: ("New Rule for This App…", "Nova regra para esta app…"),
+        .appsShowConnections: ("Show Its Connections", "Mostrar as ligações dela"),
+        .flowShowInFinder: ("Show in Finder", "Mostrar no Finder"),
+        .pause5: ("Pause for 5 Minutes", "Pausar durante 5 minutos"),
+        .pause15: ("Pause for 15 Minutes", "Pausar durante 15 minutos"),
+        .pause60: ("Pause for 1 Hour", "Pausar durante 1 hora"),
+        .pauseUntilResumed: ("Pause Until I Resume", "Pausar até eu retomar"),
+        .resumeIn: ("Resume (%@ left)", "Retomar (faltam %@)"),
+        .heroPausedTimedText: ("Rules are not being applied. Protection comes back by itself in %@.", "As regras não estão a ser aplicadas. A proteção volta sozinha daqui a %@."),
+        .statusPausedFor: ("Paused · %@", "Em pausa · %@"),
+        .rulesDeleted: ("Rules deleted: %ld", "Regras apagadas: %ld"),
+        .undo: ("Undo", "Desfazer"),
+        .ruleUsedNever: ("Never used", "Nunca usada"),
+        .ruleUsed: ("Used %1$ld× · last %2$@ ago", "Usada %1$ld× · a última há %2$@"),
+        .ruleConflictDuplicate: ("Duplicate: an identical rule above already applies", "Duplicada: já existe uma regra igual que se aplica"),
+        .ruleConflictOverridden: ("Never applies: a block rule with the same conditions wins", "Nunca se aplica: ganha uma regra de bloqueio com as mesmas condições"),
+        .rulesTest: ("Test a Connection", "Testar uma ligação"),
+        .testerTitle: ("Test a connection", "Testar uma ligação"),
+        .testerSubtitle: ("See what your rules would do, without opening any connection.", "Vê o que as tuas regras fariam, sem abrir nenhuma ligação."),
+        .testerPickApp: ("Choose an app", "Escolhe uma app"),
+        .testerDestination: ("Host or address", "Anfitrião ou endereço"),
+        .testerDone: ("Done", "Concluído"),
+        .testerIncomplete: ("Choose an app and enter a host or address and a port.", "Escolhe uma app e indica um anfitrião ou endereço e uma porta."),
+        .testerAllowed: ("Would be allowed", "Seria permitida"),
+        .testerBlocked: ("Would be blocked", "Seria bloqueada"),
+        .testerAsk: ("You would be asked", "Seria feita a pergunta"),
+        .testerByRule: ("Decided by the rule: %@", "Decidida pela regra: %@"),
+        .testerByList: ("The host is on the blocklist “%@”.", "O anfitrião está na lista de bloqueio «%@»."),
+        .testerLocal: ("Connections inside this Mac are never filtered.", "As ligações dentro deste Mac nunca são filtradas."),
+        .testerDefault: ("No rule matches, so the default of the profile “%@” applies.", "Nenhuma regra corresponde, por isso aplica-se a ação por omissão do perfil «%@»."),
+        .testerNoRule: ("No rule matches. An alert would let you decide.", "Nenhuma regra corresponde. Um alerta deixava-te decidir."),
+        .editorBroadBlock: ("This blocks every app everywhere. Block All does the same with one switch and is easier to undo.", "Isto bloqueia todas as apps em todo o lado. O Bloquear tudo faz o mesmo com um só botão e desfaz-se mais facilmente."),
+        .editorBroadAllow: ("This allows every app everywhere, so you will no longer be asked about anything.", "Isto permite todas as apps em todo o lado, por isso deixas de receber perguntas."),
+        .lifetime15: ("For 15 minutes", "Durante 15 minutos"),
+        .lifetime1h: ("For 1 hour", "Durante 1 hora"),
+        .alertUdpNote: ("This kind of connection cannot wait long, so the countdown is short.", "Este tipo de ligação não pode esperar muito, por isso a contagem é curta."),
+        .logFilterReview: ("To review", "Por rever"),
+        .logReviewHelp: ("Connections that were allowed only because no rule covered them", "Ligações permitidas só porque nenhuma regra as abrangia"),
+        .dashReviewTitle: ("Allowed without a rule: %ld connections", "Permitidas sem regra: %ld ligações"),
+        .dashReviewText: ("Look them over and turn the ones that matter into rules.", "Dá-lhes uma vista de olhos e transforma em regras as que interessam."),
+        .dashReviewButton: ("Review", "Rever"),
+        .dashBlockedRecent: ("Latest blocked", "Últimos bloqueios"),
+        .dashBlockedEmpty: ("Nothing has been blocked yet.", "Ainda não foi bloqueado nada."),
+        .kindWeb: ("Looks like ordinary web traffic, not encrypted.", "Parece tráfego web normal, sem cifra."),
+        .kindSecureWeb: ("Looks like encrypted web traffic: a site, an API or a sync service.", "Parece tráfego web cifrado: um site, uma API ou um serviço de sincronização."),
+        .kindMail: ("Looks like email being sent or fetched.", "Parece correio eletrónico a ser enviado ou recebido."),
+        .kindNameLookup: ("A name lookup: finding the address behind a host name.", "Uma consulta de nomes: descobrir o endereço por trás de um nome."),
+        .kindTimeSync: ("Keeping the clock in sync.", "Manter o relógio certo."),
+        .kindPush: ("A notification channel that stays open to deliver messages.", "Um canal de notificações que fica aberto para entregar mensagens."),
+        .kindFileSharing: ("File sharing with another computer or a network drive.", "Partilha de ficheiros com outro computador ou um disco de rede."),
+        .kindRemoteLogin: ("A remote terminal session.", "Uma sessão de terminal remota."),
+        .kindScreenSharing: ("Screen sharing or remote desktop.", "Partilha de ecrã ou secretária remota."),
+        .kindPrinting: ("Talking to a printer.", "Comunicação com uma impressora."),
+        .kindCalls: ("Looks like a voice or video call being set up.", "Parece uma chamada de voz ou vídeo a ser estabelecida."),
+        .kindLocalDiscovery: ("Looking for devices and services on your local network.", "Procura de dispositivos e serviços na tua rede local."),
+        .kindTracking: ("The host name suggests analytics, advertising or usage reports.", "O nome do anfitrião sugere estatísticas, publicidade ou relatórios de utilização."),
+        .kindSoftwareUpdate: ("The host name suggests a software update check or download.", "O nome do anfitrião sugere uma verificação ou transferência de atualizações."),
+        .kindLocalNetwork: ("A device on your own network.", "Um dispositivo da tua própria rede."),
+        .kindIncoming: ("Another device is trying to reach this app.", "Outro dispositivo está a tentar chegar a esta app."),
+        .kindUnknown: ("Nothing in the port or the name says what this is for.", "Nada na porta ou no nome indica para que serve."),
+        .costWeb: ("If blocked, the app may not load content or sign in.", "Se bloqueares, a app pode não carregar conteúdo ou iniciar sessão."),
+        .costMail: ("If blocked, the app cannot send or receive mail there.", "Se bloqueares, a app não consegue enviar nem receber correio por ali."),
+        .costNameLookup: ("If blocked, the app may fail to reach any host by name.", "Se bloqueares, a app pode não conseguir chegar a nenhum anfitrião pelo nome."),
+        .costPush: ("If blocked, notifications from the app may arrive late or not at all.", "Se bloqueares, as notificações da app podem chegar tarde ou não chegar."),
+        .costSharing: ("If blocked, that share, session or device stops being reachable from this app.", "Se bloqueares, essa partilha, sessão ou dispositivo deixa de estar acessível a partir desta app."),
+        .costCalls: ("If blocked, calls may not connect or may lose audio and video.", "Se bloqueares, as chamadas podem não ligar ou ficar sem som e imagem."),
+        .costTracking: ("Blocking it rarely breaks anything the app does for you.", "Bloquear raramente estraga algo que a app faça por ti."),
+        .costUpdate: ("If blocked, the app may stop receiving updates.", "Se bloqueares, a app pode deixar de receber atualizações."),
+        .costIncoming: ("If blocked, others cannot connect to this app; what you start yourself still works.", "Se bloqueares, os outros não se conseguem ligar a esta app; o que tu iniciares continua a funcionar."),
+        .costUnknown: ("If something stops working after blocking, you can change the rule at any time.", "Se algo deixar de funcionar depois de bloqueares, podes mudar a regra em qualquer altura."),
+        .insightNote: ("A guess from the port and the name, made on this Mac.", "Um palpite a partir da porta e do nome, feito neste Mac."),
     ]
 }

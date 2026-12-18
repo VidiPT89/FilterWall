@@ -31,6 +31,9 @@ struct RootView: View {
         .sheet(item: $model.ruleDraft) { draft in
             RuleEditorView(draft: draft)
         }
+        .sheet(isPresented: $model.isTestingRules) {
+            RuleTesterView().environment(model)
+        }
         .overlay(alignment: .bottom) { NoticeToast() }
     }
 }
@@ -43,10 +46,17 @@ private struct NoticeToast: View {
     var body: some View {
         ZStack {
             if let notice = model.notice {
-                Label(notice.text, systemImage: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                HStack(spacing: Theme.Space.m) {
+                    Label(notice.text, systemImage: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .symbolRenderingMode(.multicolor)
+                    if notice.canUndo {
+                        Button(L.undo.t) { model.undoDelete() }
+                            .buttonStyle(.fw(.secondary, compact: true))
+                            .accessibilityIdentifier("notice-undo")
+                    }
+                }
                     .font(.callout.weight(.medium))
                     .foregroundStyle(Theme.text)
-                    .symbolRenderingMode(.multicolor)
                     .padding(.horizontal, Theme.Space.l)
                     .padding(.vertical, Theme.Space.m)
                     .fwCard(radius: Theme.Radius.medium, translucent: true, tint: notice.isError ? Theme.blocked : Theme.allowed)
@@ -56,7 +66,7 @@ private struct NoticeToast: View {
                     .id(notice.id)
                     .accessibilityIdentifier("notice")
                     .task(id: notice.id) {
-                        try? await Task.sleep(for: .seconds(4))
+                        try? await Task.sleep(for: .seconds(notice.canUndo ? 7 : 4))
                         if model.notice?.id == notice.id { model.notice = nil }
                     }
                     .onTapGesture { model.notice = nil }
@@ -102,6 +112,7 @@ struct MainView: View {
         switch model.section {
         case .dashboard: DashboardView()
         case .connections: ConnectionsView()
+        case .apps: AppsView()
         case .rules: RulesView()
         case .log: LogView()
         case .blocklists: BlocklistsView()
@@ -136,11 +147,7 @@ struct MainView: View {
             .help(L.silentModeHelp.t)
             .accessibilityIdentifier("toolbar-silent")
 
-            Toggle(isOn: Binding(get: { model.saved.isPaused }, set: { model.setPaused($0) })) {
-                Label(L.pauseProtection.t, systemImage: model.saved.isPaused ? "play.fill" : "pause.fill")
-            }
-            .help(L.pauseHelp.t)
-            .accessibilityIdentifier("toolbar-pause")
+            PauseMenu(showsTitle: false)
 
             BlockAllButton(isConfirming: $isConfirmingUnblock)
         }
@@ -201,6 +208,7 @@ struct SidebarView: View {
                 }
             }
             Spacer(minLength: Theme.Space.l)
+            LanguageSwitch()
             ProfileSwitcher()
         }
         .padding(Theme.Space.m)
@@ -218,7 +226,7 @@ struct SidebarView: View {
     private var statusText: String {
         switch model.protection {
         case .protected: model.isDemo ? L.statusDemo.t : L.statusProtected.t
-        case .paused: L.statusPaused.t
+        case .paused: model.pauseRemaining.map { L.statusPausedFor.f(Format.clock($0)) } ?? L.statusPaused.t
         case .blockAll: L.statusBlockAll.t
         }
     }

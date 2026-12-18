@@ -42,13 +42,28 @@ struct LogView: View {
                 List {
                     ForEach(sections(entries), id: \.day) { section in
                         Section(section.title) {
-                            ForEach(section.entries) { LogRow(entry: $0) }
+                            ForEach(section.entries) { entry in
+                                LogRow(entry: entry)
+                                    .contextMenu {
+                                        Button(L.flowCreateRule.t, systemImage: "plus") { model.draftRule(from: entry) }
+                                        Button(L.flowCopyHost.t, systemImage: "doc.on.doc") {
+                                            NSPasteboard.general.clearContents()
+                                            NSPasteboard.general.setString(entry.host, forType: .string)
+                                        }
+                                    }
+                            }
                         }
                     }
                 }
                 .listStyle(.inset(alternatesRowBackgrounds: true))
                 .scrollContentBackground(.hidden)
                 .accessibilityIdentifier("log-list")
+            }
+        }
+        .onAppear {
+            if model.logShowsReview {
+                filter.needsReview = true
+                model.logShowsReview = false
             }
         }
         .searchable(text: $filter.text, isPresented: $isSearching, prompt: L.logSearch.t)
@@ -71,6 +86,13 @@ struct LogView: View {
             .labelsHidden()
             .fixedSize()
             .accessibilityIdentifier("log-verdict")
+
+            Toggle(isOn: $filter.needsReview) {
+                Label(L.logFilterReview.t, systemImage: "eye")
+            }
+            .toggleStyle(.button)
+            .help(L.logReviewHelp.t)
+            .accessibilityIdentifier("log-review")
 
             Picker(L.logPeriod.t, selection: $period) {
                 Text(L.periodAll.t).tag(Period.all)
@@ -189,6 +211,11 @@ private struct LogRow: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: Theme.Space.s)
+            if entry.needsReview {
+                Image(systemName: "eye").font(.caption).foregroundStyle(Theme.signal)
+                    .help(L.logReviewHelp.t)
+                    .accessibilityLabel(L.logFilterReview.t)
+            }
             Text(entry.reason.label).font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
             Text(Format.bytes(entry.bytesIn + entry.bytesOut))
                 .font(.caption.monospacedDigit())

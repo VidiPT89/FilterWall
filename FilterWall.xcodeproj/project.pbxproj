@@ -9,11 +9,14 @@
 /* Begin PBXBuildFile section */
 		03B07B6C45EA60A3D0E70C67 /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = A40EABF4AEE74B84C35111BA /* Preferences.swift */; };
 		045D38A760646FCD8CD2F546 /* Localizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE0418FDEF749FBFAF557D5C /* Localizer.swift */; };
+		069D9D61A136A4718309465B /* AppActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EA99EF0E5AEFBDE11D349CA /* AppActivity.swift */; };
 		09BE4A44D9E405076B5AB3F8 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1642F72BD168179F37278260 /* main.swift */; };
 		0ED629B94AE9E384479BC621 /* MenuBarPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0D7A085C4DA23304C20337F /* MenuBarPanel.swift */; };
 		1531ED63BFABE9AFB4C2ADB6 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A2583FD298873D8A240AF14 /* Theme.swift */; };
+		16EDAB0711E023FAC271DD33 /* AppsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05CCE117E725E9973F2A8CF4 /* AppsView.swift */; };
 		1721FE8D81CF9119F9879C94 /* ExtensionManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25CF0680074A56AA321C152C /* ExtensionManager.swift */; };
 		19722C979E74BBAAE6A1808D /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC49981782539F30229824B7 /* AppModel.swift */; };
+		19B390D13AF2D7FAC3CFC8E1 /* ConnectionInsight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B8FC8841CF780F029373778 /* ConnectionInsight.swift */; };
 		1C818FE17EB25ADA208C3583 /* Persistence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 929E4630761EF085EF053E87 /* Persistence.swift */; };
 		1CAAA1A6C31B3613C819F5D7 /* AppIconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8567A41993255031C26AFCA4 /* AppIconView.swift */; };
 		1E4DC6E3659ED46D63FB9997 /* LogStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9392AB27CCFFAC39770DCDDC /* LogStore.swift */; };
@@ -31,7 +34,9 @@
 		57014041EEEBF67E191FA3F0 /* FilterWallExtension.systemextension in Embed System Extensions */ = {isa = PBXBuildFile; fileRef = 8CBC623ECC167EE86B902073 /* FilterWallExtension.systemextension */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		649447EB103BB5485EC4865E /* AppModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9F9C2D60EFCFDA02F869794 /* AppModelTests.swift */; };
 		64E71F6C649C406FA2A1B9CD /* BlocklistsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC1781EAB32E391CA02E9004 /* BlocklistsView.swift */; };
+		6E4714000FD81CFB920ABFB5 /* PauseMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39EC6E5040E904062B72DFC7 /* PauseMenu.swift */; };
 		6E911A3C805F432A2F60707A /* RuleEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D3B80FF9755C1790C3C587E /* RuleEngine.swift */; };
+		73375212A5DEAD71FB201030 /* RuleTesterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0C39C2D8C077A1DAE7A3DB7 /* RuleTesterView.swift */; };
 		779D52572ACDD2F821E8114E /* DemoBackend.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6FA5804A42858AE2BC6C4E4E /* DemoBackend.swift */; };
 		7C1CA79B95C058795EF328EA /* FilterWallApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F1CB05323686E747D488BF5 /* FilterWallApp.swift */; };
 		7EA2686FA23F8542B41EAA3D /* RulesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CA05A9440E2C6BF223E4F19 /* RulesView.swift */; };
@@ -48,6 +53,8 @@
 		ACDC1903CA56334120420959 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 90BA9FB1E7A0B21E5EE791A3 /* Assets.xcassets */; };
 		B0DA8D678CD7CA9619FE55FA /* RuleEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D3B80FF9755C1790C3C587E /* RuleEngine.swift */; };
 		BF14D6AE6EE117F7158AB2E2 /* IPC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CFC0106B99CE108FB2C3C8E /* IPC.swift */; };
+		BFA023FF69DEEC734B0C2D86 /* ConnectionInsight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B8FC8841CF780F029373778 /* ConnectionInsight.swift */; };
+		C39C4667885DA1366D3D288F /* AppActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EA99EF0E5AEFBDE11D349CA /* AppActivity.swift */; };
 		CA710F118AD3FDD1F2BE2113 /* IntroView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFAC297EF80D600273DBD43D /* IntroView.swift */; };
 		D6B5D4F2247437A9F7188C8E /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 100A87BA35137122EF1C9E74 /* Models.swift */; };
 		D7CC07D8CBD5347D7053079C /* FilterCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7370D874EB612610E7CC4D68 /* FilterCore.swift */; };
@@ -102,6 +109,7 @@
 
 /* Begin PBXFileReference section */
 		03A7202AA49FAEA0183D8A59 /* IPAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPAddress.swift; sourceTree = "<group>"; };
+		05CCE117E725E9973F2A8CF4 /* AppsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppsView.swift; sourceTree = "<group>"; };
 		0B9CF70456131C7108C43B76 /* FilterWall.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FilterWall.entitlements; sourceTree = "<group>"; };
 		0CA05A9440E2C6BF223E4F19 /* RulesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesView.swift; sourceTree = "<group>"; };
 		100A87BA35137122EF1C9E74 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
@@ -110,10 +118,13 @@
 		17F0A2E8DDB4C4CC0948E136 /* FilterBackend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterBackend.swift; sourceTree = "<group>"; };
 		1A2583FD298873D8A240AF14 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		1A96B1CADCDEB0CB8C38959D /* Statistics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Statistics.swift; sourceTree = "<group>"; };
+		1B8FC8841CF780F029373778 /* ConnectionInsight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionInsight.swift; sourceTree = "<group>"; };
+		1EA99EF0E5AEFBDE11D349CA /* AppActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppActivity.swift; sourceTree = "<group>"; };
 		1F141E4E5F41CCF278E9BBF0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		1FDC17FF510E558D001C24A9 /* LogView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogView.swift; sourceTree = "<group>"; };
 		25CF0680074A56AA321C152C /* ExtensionManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionManager.swift; sourceTree = "<group>"; };
 		29C9737BBF376E0E976A5257 /* FilterWallTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FilterWallTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		39EC6E5040E904062B72DFC7 /* PauseMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PauseMenu.swift; sourceTree = "<group>"; };
 		40C512832E967AFFC56C811C /* SetupGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupGuideView.swift; sourceTree = "<group>"; };
 		44342C2E1A6B90525951B25F /* FilterWallExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FilterWallExtension.entitlements; sourceTree = "<group>"; };
 		493DF7BAF33BEEB44212C34C /* ConnectionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionsView.swift; sourceTree = "<group>"; };
@@ -152,6 +163,7 @@
 		E6BF5A212EE38F063D3AC11D /* FilterWallUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilterWallUITests.swift; sourceTree = "<group>"; };
 		E9F141A8D489D23B2AF9258E /* SystemServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemServices.swift; sourceTree = "<group>"; };
 		EFAC297EF80D600273DBD43D /* IntroView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntroView.swift; sourceTree = "<group>"; };
+		F0C39C2D8C077A1DAE7A3DB7 /* RuleTesterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleTesterView.swift; sourceTree = "<group>"; };
 		FE0418FDEF749FBFAF557D5C /* Localizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Localizer.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -171,6 +183,7 @@
 			isa = PBXGroup;
 			children = (
 				0CA05A9440E2C6BF223E4F19 /* RulesView.swift */,
+				F0C39C2D8C077A1DAE7A3DB7 /* RuleTesterView.swift */,
 			);
 			path = Rules;
 			sourceTree = "<group>";
@@ -238,6 +251,14 @@
 				E6BF5A212EE38F063D3AC11D /* FilterWallUITests.swift */,
 			);
 			path = FilterWallUITests;
+			sourceTree = "<group>";
+		};
+		4DA0A85684ABC70886B0E275 /* Apps */ = {
+			isa = PBXGroup;
+			children = (
+				05CCE117E725E9973F2A8CF4 /* AppsView.swift */,
+			);
+			path = Apps;
 			sourceTree = "<group>";
 		};
 		60502867BB2B240D5E0679BF /* Demo */ = {
@@ -312,6 +333,7 @@
 			children = (
 				8567A41993255031C26AFCA4 /* AppIconView.swift */,
 				9292D3FBAD72E3A01F1D9CF4 /* Components.swift */,
+				39EC6E5040E904062B72DFC7 /* PauseMenu.swift */,
 				5613DD6DF0EAA5687AF65EBA /* ShieldMark.swift */,
 				1A2583FD298873D8A240AF14 /* Theme.swift */,
 			);
@@ -380,7 +402,9 @@
 		E9AB353450713C545E5640A1 /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				1EA99EF0E5AEFBDE11D349CA /* AppActivity.swift */,
 				AC58A28ADD4EEA716B0202BF /* BlocklistParser.swift */,
+				1B8FC8841CF780F029373778 /* ConnectionInsight.swift */,
 				03A7202AA49FAEA0183D8A59 /* IPAddress.swift */,
 				8CFC0106B99CE108FB2C3C8E /* IPC.swift */,
 				9392AB27CCFFAC39770DCDDC /* LogStore.swift */,
@@ -396,6 +420,7 @@
 			isa = PBXGroup;
 			children = (
 				A3BC2F45B34893B8F876D372 /* Alerts */,
+				4DA0A85684ABC70886B0E275 /* Apps */,
 				45BAA217483B312743F5FDD9 /* Blocklists */,
 				BA5B686BD8E0726F366E81E9 /* Connections */,
 				6C486DF9F06425C73603C6FA /* Dashboard */,
@@ -560,8 +585,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C39C4667885DA1366D3D288F /* AppActivity.swift in Sources */,
 				27B229638EE3AA7AB0EF5FC9 /* BlocklistParser.swift in Sources */,
 				F391C85A767BA92F0969B4C7 /* CodeIdentity.swift in Sources */,
+				BFA023FF69DEEC734B0C2D86 /* ConnectionInsight.swift in Sources */,
 				D7CC07D8CBD5347D7053079C /* FilterCore.swift in Sources */,
 				F8228B71A8C009EF98604D04 /* FilterDataProvider.swift in Sources */,
 				428DCF137F128B0EB4BD4170 /* IPAddress.swift in Sources */,
@@ -589,11 +616,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				F8DA8938E92D2960F987CA3A /* AlertStackView.swift in Sources */,
+				069D9D61A136A4718309465B /* AppActivity.swift in Sources */,
 				1CAAA1A6C31B3613C819F5D7 /* AppIconView.swift in Sources */,
 				19722C979E74BBAAE6A1808D /* AppModel.swift in Sources */,
+				16EDAB0711E023FAC271DD33 /* AppsView.swift in Sources */,
 				A2625790AEDE9E295B710C78 /* BlocklistParser.swift in Sources */,
 				64E71F6C649C406FA2A1B9CD /* BlocklistsView.swift in Sources */,
 				F759DA7E2F943F328EDE0940 /* Components.swift in Sources */,
+				19B390D13AF2D7FAC3CFC8E1 /* ConnectionInsight.swift in Sources */,
 				9D1E22A9C80F6EFD5D9C05BC /* ConnectionsView.swift in Sources */,
 				7F958CA88955C0F4005928D3 /* DashboardView.swift in Sources */,
 				779D52572ACDD2F821E8114E /* DemoBackend.swift in Sources */,
@@ -611,10 +641,12 @@
 				0ED629B94AE9E384479BC621 /* MenuBarPanel.swift in Sources */,
 				3A00F534742AD1863DA088EF /* Models.swift in Sources */,
 				F974FABA634E5CB6C6F863FA /* NetworkOrbitView.swift in Sources */,
+				6E4714000FD81CFB920ABFB5 /* PauseMenu.swift in Sources */,
 				AB8252E6F4AD314FE2FAC44D /* Persistence.swift in Sources */,
 				03B07B6C45EA60A3D0E70C67 /* Preferences.swift in Sources */,
 				500778AA39C513FCD00A2466 /* RootView.swift in Sources */,
 				6E911A3C805F432A2F60707A /* RuleEngine.swift in Sources */,
+				73375212A5DEAD71FB201030 /* RuleTesterView.swift in Sources */,
 				7EA2686FA23F8542B41EAA3D /* RulesView.swift in Sources */,
 				2DE04E791DD6172271F5D583 /* SettingsView.swift in Sources */,
 				5463BFE3EE3E4105F5AAD4C9 /* SetupGuideView.swift in Sources */,

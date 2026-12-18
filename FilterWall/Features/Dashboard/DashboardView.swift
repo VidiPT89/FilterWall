@@ -11,6 +11,7 @@ struct DashboardView: View {
         ScrollView {
             VStack(spacing: Theme.Space.l) {
                 if model.isDemo { DemoBanner() }
+                if model.reviewCount > 0 { ReviewBanner(count: model.reviewCount) }
                 HStack(alignment: .top, spacing: Theme.Space.l) {
                     hero
                     statTiles.frame(maxWidth: 400)
@@ -27,7 +28,10 @@ struct DashboardView: View {
                     RankingCard(title: L.dashTopHosts.t, items: topHosts, isApps: false)
                 }
                 .frame(height: 300)
-                recentCard
+                HStack(alignment: .top, spacing: Theme.Space.l) {
+                    recentCard
+                    blockedCard.frame(width: 360)
+                }
             }
             .padding(Theme.Space.xl)
             .frame(maxWidth: 1500)
@@ -87,14 +91,7 @@ struct DashboardView: View {
                 Spacer(minLength: Theme.Space.s)
                 HStack(spacing: Theme.Space.m) {
                     BlockAllButton(isConfirming: $isConfirmingUnblock, isLarge: true)
-                    Button {
-                        withAnimation(.fw(reduceMotion)) { model.setPaused(!model.saved.isPaused) }
-                    } label: {
-                        Label(model.saved.isPaused ? L.resumeProtection.t : L.pauseProtection.t,
-                              systemImage: model.saved.isPaused ? "play.fill" : "pause.fill")
-                    }
-                    .buttonStyle(.fwSecondary)
-                    .disabled(model.saved.isBlockAll)
+                    PauseMenu(isLarge: true)
                 }
             }
             Spacer(minLength: 0)
@@ -124,7 +121,7 @@ struct DashboardView: View {
     private var heroText: String {
         switch model.protection {
         case .protected: model.isDemo ? L.heroDemoText.t : L.heroProtectedText.t
-        case .paused: L.heroPausedText.t
+        case .paused: model.pauseRemaining.map { L.heroPausedTimedText.f(Format.clock($0)) } ?? L.heroPausedText.t
         case .blockAll: L.heroBlockAllText.t
         }
     }
@@ -159,6 +156,37 @@ struct DashboardView: View {
         .fwCard()
     }
 
+    private var blockedCard: some View {
+        let blocked = Array(model.log.entries.reversed().lazy.filter { $0.action == .block }.prefix(7))
+        return VStack(alignment: .leading, spacing: Theme.Space.m) {
+            SectionHeader(title: L.dashBlockedRecent.t)
+            if blocked.isEmpty {
+                Text(L.dashBlockedEmpty.t).font(.callout).foregroundStyle(Theme.textSecondary).padding(.vertical, Theme.Space.l)
+            } else {
+                VStack(alignment: .leading, spacing: Theme.Space.s) {
+                    ForEach(blocked) { entry in
+                        HStack(spacing: Theme.Space.s) {
+                            Image(systemName: Theme.symbol(for: .block)).foregroundStyle(Theme.blocked).font(.caption)
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(entry.host).font(.system(.caption, design: .monospaced).weight(.medium))
+                                    .foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                                Text(entry.appName + " · " + entry.reason.label).font(.caption2).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                            Text(Format.time(entry.date)).font(.caption2.monospacedDigit()).foregroundStyle(Theme.textSecondary)
+                        }
+                        .transition(.fwRise(reduceMotion))
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                .animation(.fw(reduceMotion), value: blocked.map(\.id))
+            }
+        }
+        .padding(Theme.Space.l)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .fwCard()
+    }
+
     private var recentCard: some View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             HStack {
@@ -187,6 +215,33 @@ struct DashboardView: View {
 }
 
 /// Says plainly that nothing real is being filtered.
+/// Points at connections that were let through only because no rule covered them.
+struct ReviewBanner: View {
+    @Environment(AppModel.self) private var model
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: Theme.Space.m) {
+            Image(systemName: "eye.trianglebadge.exclamationmark.fill").font(.title3).foregroundStyle(Theme.signal)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L.dashReviewTitle.f(count)).font(.fwHeadline).foregroundStyle(Theme.text).contentTransition(.numericText())
+                Text(L.dashReviewText.t).font(.callout).foregroundStyle(Theme.textSecondary)
+            }
+            Spacer()
+            Button(L.dashReviewButton.t) {
+                model.logShowsReview = true
+                model.section = .log
+            }
+            .buttonStyle(.fw(.secondary, compact: true))
+            .accessibilityIdentifier("review-open")
+        }
+        .padding(Theme.Space.m)
+        .fwCard(radius: Theme.Radius.medium, tint: Theme.signal)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("review-banner")
+    }
+}
+
 struct DemoBanner: View {
     @Environment(AppModel.self) private var model
 

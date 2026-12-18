@@ -12,6 +12,7 @@ struct RulesView: View {
 
     var body: some View {
         let rules = visibleRules
+        let conflicts = model.ruleConflicts
         VStack(spacing: 0) {
             header
             Divider()
@@ -23,7 +24,7 @@ struct RulesView: View {
             } else {
                 List(selection: $selection) {
                     ForEach(rules) { rule in
-                        RuleRow(rule: rule)
+                        RuleRow(rule: rule, conflict: conflicts[rule.id])
                             .tag(rule.id)
                             .contextMenu { menu(for: rule) }
                     }
@@ -93,6 +94,13 @@ struct RulesView: View {
                 .padding(Theme.Space.l)
                 .frame(width: 360)
             }
+            Button {
+                model.isTestingRules = true
+            } label: {
+                Label(L.rulesTest.t, systemImage: "testtube.2")
+            }
+            .buttonStyle(.fw(.quiet, compact: true))
+            .accessibilityIdentifier("rules-test")
             Spacer()
             DefaultActionPicker()
             if !selection.isEmpty {
@@ -145,6 +153,12 @@ struct RulesView: View {
 private struct RuleRow: View {
     @Environment(AppModel.self) private var model
     let rule: Rule
+    var conflict: RuleEngine.Conflict?
+
+    private var usageText: String {
+        guard let usage = model.usage(of: rule.id), usage.count > 0, let last = usage.lastUsed else { return L.ruleUsedNever.t }
+        return L.ruleUsed.f(usage.count, Format.duration(max(0, model.now.timeIntervalSince(last))))
+    }
 
     var body: some View {
         HStack(spacing: Theme.Space.m) {
@@ -168,6 +182,14 @@ private struct RuleRow: View {
                     if !rule.notes.isEmpty {
                         Text(rule.notes).font(.caption).foregroundStyle(Theme.textSecondary).lineLimit(1)
                     }
+                    Text(usageText).font(.caption).foregroundStyle(Theme.textSecondary.opacity(0.75)).lineLimit(1)
+                }
+                if let conflict {
+                    Label(conflict.isDuplicate ? L.ruleConflictDuplicate.t : L.ruleConflictOverridden.t,
+                          systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.pending)
+                        .accessibilityIdentifier("rule-conflict")
                 }
             }
             Spacer()
@@ -304,6 +326,13 @@ struct RuleEditorView: View {
                 .padding(Theme.Space.m)
                 .fwCard(radius: Theme.Radius.medium, tint: Theme.color(for: action))
                 .accessibilityIdentifier("editor-preview")
+                if app == nil, targetKind == .any, portText.isEmpty, proto == nil, direction == nil {
+                    Label(action == .block ? L.editorBroadBlock.t : L.editorBroadAllow.t, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(Theme.pending)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("editor-broad-warning")
+                }
                 HStack {
                     Spacer()
                     Button(L.cancel.t) { dismiss() }
