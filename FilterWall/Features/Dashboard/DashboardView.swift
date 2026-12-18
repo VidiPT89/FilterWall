@@ -1,0 +1,432 @@
+import Charts
+import SwiftUI
+
+struct DashboardView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var range = TrafficRange.minute
+    @State private var isConfirmingUnblock = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: Theme.Space.l) {
+                if model.isDemo { DemoBanner() }
+                HStack(alignment: .top, spacing: Theme.Space.l) {
+                    hero
+                    statTiles.frame(maxWidth: 400)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top, spacing: Theme.Space.l) {
+                    orbitCard
+                    RankingCard(title: L.dashTopApps.t, items: topApps, isApps: true).frame(width: 300)
+                }
+                .frame(height: 380)
+                TrafficChartCard(range: $range)
+                HStack(alignment: .top, spacing: Theme.Space.l) {
+                    VerdictChartCard(range: range)
+                    RankingCard(title: L.dashTopHosts.t, items: topHosts, isApps: false)
+                }
+                .frame(height: 300)
+                recentCard
+            }
+            .padding(Theme.Space.xl)
+            .frame(maxWidth: 1500)
+            .frame(maxWidth: .infinity)
+        }
+        .confirmationDialog(L.blockAllConfirmTitle.t, isPresented: $isConfirmingUnblock) {
+            Button(L.blockAllConfirmButton.t) { model.setBlockAll(false) }
+            Button(L.cancel.t, role: .cancel) {}
+        } message: {
+            Text(L.blockAllConfirmMessage.t)
+        }
+    }
+
+    private var rangeStart: Date {
+        model.now.addingTimeInterval(-range.bucket * Double(range.capacity))
+    }
+
+    private var recentEntries: some Sequence<LogEntry> {
+        let since = rangeStart
+        return model.log.entries.reversed().prefix { $0.date >= since }
+    }
+
+    private var topApps: [RankedItem] { UsageRanking.topApps(recentEntries, since: rangeStart, limit: 6) }
+    private var topHosts: [RankedItem] { UsageRanking.topHosts(recentEntries, since: rangeStart, limit: 6) }
+
+    // MARK: Hero
+
+    private var hero: some View {
+        let protection = model.protection
+        let color: Color = switch protection {
+        case .protected: model.isDemo ? Theme.pending : Theme.allowed
+        case .paused: Theme.pending
+        case .blockAll: Theme.blocked
+        }
+        return HStack(spacing: Theme.Space.xl) {
+            ShieldMark(mode: protection == .protected ? .protected : (protection == .paused ? .paused : .blockAll))
+                .frame(width: 132, height: 132)
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                Label(heroTitle, systemImage: heroSymbol)
+                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .foregroundStyle(color)
+                    .contentTransition(.opacity)
+                    .accessibilityIdentifier("protection-status")
+                Text(heroText)
+                    .font(.body)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Theme.Space.s) {
+                    Chip(text: model.activeProfile.displayName, symbol: model.activeProfile.symbol, color: Theme.brand)
+                    Chip(text: L.dashDefault.f(model.activeProfile.defaultAction.label),
+                         symbol: Theme.symbol(for: model.activeProfile.defaultAction),
+                         color: Theme.color(for: model.activeProfile.defaultAction))
+                    if model.saved.isSilent { Chip(text: L.silentMode.t, symbol: "bell.slash.fill") }
+                }
+                .padding(.top, 2)
+                Spacer(minLength: Theme.Space.s)
+                HStack(spacing: Theme.Space.m) {
+                    BlockAllButton(isConfirming: $isConfirmingUnblock, isLarge: true)
+                    Button {
+                        withAnimation(.fw(reduceMotion)) { model.setPaused(!model.saved.isPaused) }
+                    } label: {
+                        Label(model.saved.isPaused ? L.resumeProtection.t : L.pauseProtection.t,
+                              systemImage: model.saved.isPaused ? "play.fill" : "pause.fill")
+                    }
+                    .buttonStyle(.fwSecondary)
+                    .disabled(model.saved.isBlockAll)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Theme.Space.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .fwCard(tint: protection == .blockAll ? Theme.blocked : nil)
+        .animation(.fw(reduceMotion), value: protection)
+    }
+
+    private var heroTitle: String {
+        switch model.protection {
+        case .protected: model.isDemo ? L.statusDemo.t : L.statusProtected.t
+        case .paused: L.statusPaused.t
+        case .blockAll: L.statusBlockAll.t
+        }
+    }
+
+    private var heroSymbol: String {
+        switch model.protection {
+        case .protected: model.isDemo ? "theatermasks.fill" : "checkmark.shield.fill"
+        case .paused: "pause.circle.fill"
+        case .blockAll: "lock.shield.fill"
+        }
+    }
+
+    private var heroText: String {
+        switch model.protection {
+        case .protected: model.isDemo ? L.heroDemoText.t : L.heroProtectedText.t
+        case .paused: L.heroPausedText.t
+        case .blockAll: L.heroBlockAllText.t
+        }
+    }
+
+    private var statTiles: some View {
+        let rate = model.stats.currentRate(now: model.now)
+        return Grid(horizontalSpacing: Theme.Space.l, verticalSpacing: Theme.Space.l) {
+            GridRow {
+                StatTile(title: L.dashDownload.t, value: Format.rate(rate.bytesIn), symbol: "arrow.down.circle.fill", color: Theme.signal)
+                StatTile(title: L.dashUpload.t, value: Format.rate(rate.bytesOut), symbol: "arrow.up.circle.fill", color: Theme.amber)
+            }
+            GridRow {
+                StatTile(title: L.dashAllowedToday.t, value: Format.count(model.stats.allowedToday),
+                         symbol: "checkmark.circle.fill", color: Theme.allowed)
+                    .accessibilityIdentifier("stat-allowed")
+                StatTile(title: L.dashBlockedToday.t, value: Format.count(model.stats.blockedToday),
+                         symbol: "xmark.octagon.fill", color: Theme.blocked)
+                    .accessibilityIdentifier("stat-blocked")
+            }
+        }
+        .animation(.fwSnappy, value: model.stats.allowedToday)
+        .animation(.fwSnappy, value: model.stats.blockedToday)
+    }
+
+    private var orbitCard: some View {
+        VStack(spacing: 0) {
+            SectionHeader(title: L.orbitTitle.t, subtitle: L.orbitSubtitle.t)
+                .padding([.horizontal, .top], Theme.Space.l)
+            NetworkOrbitView()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .fwCard()
+    }
+
+    private var recentCard: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            HStack {
+                SectionHeader(title: L.dashRecent.t)
+                Button(L.dashSeeAll.t) { model.section = .connections }.buttonStyle(.fw(.quiet, compact: true))
+            }
+            let recent = Array(model.flows.suffix(7).reversed())
+            if recent.isEmpty {
+                Text(L.connectionsEmptyText.t).font(.callout).foregroundStyle(Theme.textSecondary).padding(.vertical, Theme.Space.l)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(recent) { flow in
+                        FlowRow(flow: flow, now: model.now)
+                            .padding(.vertical, 6)
+                            .transition(.fwRise(reduceMotion))
+                        if flow.id != recent.last?.id { Divider().opacity(0.5) }
+                    }
+                }
+                .animation(.fw(reduceMotion), value: recent.map(\.id))
+            }
+        }
+        .padding(Theme.Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fwCard()
+    }
+}
+
+/// Says plainly that nothing real is being filtered.
+struct DemoBanner: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: Theme.Space.m) {
+            Image(systemName: "theatermasks.fill").font(.title3).foregroundStyle(Theme.pending)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(L.demoBannerTitle.t).font(.fwHeadline).foregroundStyle(Theme.text)
+                Text(L.demoExplanation.t).font(.callout).foregroundStyle(Theme.textSecondary)
+            }
+            Spacer()
+            if model.extensionManager.status != .unavailable {
+                Button(L.demoEnableFilter.t) { model.isSetupVisible = true }.buttonStyle(.fw(.secondary, compact: true))
+            }
+        }
+        .padding(Theme.Space.m)
+        .fwCard(radius: Theme.Radius.medium, tint: Theme.pending)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("demo-banner")
+    }
+}
+
+// MARK: Charts
+
+struct TrafficChartCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Binding var range: TrafficRange
+    @State private var reveal = 0.0
+
+    var body: some View {
+        let samples = model.stats.samples(range, now: model.now)
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            HStack {
+                SectionHeader(title: L.chartTraffic.t, subtitle: L.chartTrafficSubtitle.t)
+                Picker(L.chartRange.t, selection: $range) {
+                    Text(L.rangeMinute.t).tag(TrafficRange.minute)
+                    Text(L.rangeHour.t).tag(TrafficRange.hour)
+                    Text(L.rangeDay.t).tag(TrafficRange.day)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .accessibilityIdentifier("chart-range")
+            }
+            Chart {
+                ForEach(samples) { sample in
+                    AreaMark(x: .value(L.chartTime.t, sample.date), y: .value(L.dashDownload.t, Double(sample.bytesIn) * reveal),
+                             series: .value("s", "in"))
+                        .foregroundStyle(LinearGradient(colors: [Theme.signal.opacity(0.35), Theme.signal.opacity(0.02)],
+                                                        startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.monotone)
+                    LineMark(x: .value(L.chartTime.t, sample.date), y: .value(L.dashDownload.t, Double(sample.bytesIn) * reveal),
+                             series: .value("s", "in"))
+                        .foregroundStyle(Theme.signal)
+                        .interpolationMethod(.monotone)
+                    LineMark(x: .value(L.chartTime.t, sample.date), y: .value(L.dashUpload.t, Double(sample.bytesOut) * reveal),
+                             series: .value("s", "out"))
+                        .foregroundStyle(Theme.amber)
+                        .interpolationMethod(.monotone)
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                    AxisGridLine().foregroundStyle(Theme.stroke)
+                    AxisValueLabel {
+                        if let bytes = value.as(Double.self) { Text(Format.bytes(Int64(bytes))) }
+                    }
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 6)) { _ in
+                    AxisGridLine().foregroundStyle(Theme.stroke.opacity(0.5))
+                    AxisValueLabel(format: range == .minute ? .dateTime.minute().second() : .dateTime.hour().minute())
+                }
+            }
+            .frame(height: 190)
+            .animation(range == .minute ? nil : .fwFade, value: samples)
+            HStack(spacing: Theme.Space.l) {
+                LegendDot(color: Theme.signal, text: L.dashDownload.t)
+                LegendDot(color: Theme.amber, text: L.dashUpload.t)
+            }
+        }
+        .padding(Theme.Space.l)
+        .fwCard()
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.7)) { reveal = 1 }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L.chartTraffic.t)
+    }
+}
+
+struct VerdictChartCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let range: TrafficRange
+    @State private var reveal = 0.0
+
+    var body: some View {
+        let samples = Self.grouped(model.stats.samples(range, now: model.now), into: 20)
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            SectionHeader(title: L.chartVerdicts.t, subtitle: L.chartVerdictsSubtitle.t)
+            Chart {
+                ForEach(samples) { sample in
+                    BarMark(x: .value(L.chartTime.t, sample.date), y: .value(L.stateAllowed.t, Double(sample.allowed) * reveal),
+                            width: .ratio(0.7))
+                        .foregroundStyle(Theme.allowed)
+                        .cornerRadius(2)
+                    BarMark(x: .value(L.chartTime.t, sample.date), y: .value(L.stateBlocked.t, Double(sample.blocked) * reveal),
+                            width: .ratio(0.7))
+                        .foregroundStyle(Theme.blocked)
+                        .cornerRadius(2)
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                    AxisGridLine().foregroundStyle(Theme.stroke)
+                    AxisValueLabel()
+                }
+            }
+            .chartXAxis {
+                AxisMarks(values: .automatic(desiredCount: 4)) { _ in
+                    AxisValueLabel(format: range == .minute ? .dateTime.minute().second() : .dateTime.hour().minute())
+                }
+            }
+            HStack(spacing: Theme.Space.l) {
+                LegendDot(color: Theme.allowed, text: L.stateAllowed.t)
+                LegendDot(color: Theme.blocked, text: L.stateBlocked.t)
+            }
+        }
+        .padding(Theme.Space.l)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .fwCard()
+        .onAppear {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.7)) { reveal = 1 }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L.chartVerdicts.t)
+    }
+
+    /// Merges neighbouring buckets so the bars stay readable.
+    static func grouped(_ samples: [TrafficSample], into count: Int) -> [TrafficSample] {
+        let size = max(1, samples.count / count)
+        return stride(from: 0, to: samples.count, by: size).map { start in
+            let slice = samples[start..<min(start + size, samples.count)]
+            var merged = TrafficSample(date: slice.first?.date ?? Date())
+            for sample in slice {
+                merged.allowed += sample.allowed
+                merged.blocked += sample.blocked
+            }
+            return merged
+        }
+    }
+}
+
+private struct LegendDot: View {
+    let color: Color
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(text).font(.caption).foregroundStyle(Theme.textSecondary)
+        }
+    }
+}
+
+/// A ranked list with proportional bars, for the busiest apps and destinations.
+struct RankingCard: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let title: String
+    let items: [RankedItem]
+    let isApps: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.m) {
+            SectionHeader(title: title)
+            if items.isEmpty {
+                VStack(spacing: Theme.Space.s) {
+                    Image(systemName: "chart.bar.xaxis").font(.title).foregroundStyle(Theme.inactive)
+                    Text(L.rankingEmpty.t).font(.callout).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                let peak = max(items.map(\.connections).max() ?? 1, 1)
+                VStack(spacing: Theme.Space.m) {
+                    ForEach(items) { item in
+                        row(item, peak: peak).transition(.fwRise(reduceMotion))
+                    }
+                }
+                .animation(.fw(reduceMotion), value: items.map(\.id))
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(Theme.Space.l)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .fwCard()
+    }
+
+    private func row(_ item: RankedItem, peak: Int) -> some View {
+        Button {
+            if isApps {
+                model.focusedAppKey = item.key
+                model.section = .connections
+            }
+        } label: {
+            HStack(spacing: Theme.Space.m) {
+                if isApps, let app = model.flows.last(where: { $0.app.key == item.key })?.app {
+                    AppIconView(app: app, size: 26)
+                } else {
+                    Image(systemName: isApps ? "app.dashed" : "network")
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 26, height: 26)
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(item.name).font(.callout.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Text(Format.count(item.connections))
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(Theme.textSecondary)
+                            .contentTransition(.numericText())
+                    }
+                    GeometryReader { geometry in
+                        let width = geometry.size.width
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.stroke)
+                            Capsule().fill(Theme.allowed).frame(width: width * CGFloat(item.connections) / CGFloat(peak))
+                            Capsule().fill(Theme.blocked).frame(width: width * CGFloat(item.blocked) / CGFloat(peak))
+                        }
+                    }
+                    .frame(height: 4)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.name)
+        .accessibilityValue(L.rankingValue.f(item.connections, item.blocked, Format.bytes(item.bytes)))
+    }
+}
