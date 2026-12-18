@@ -19,6 +19,7 @@
 - ✅ Apps at a glance: every app that used the network, what it sent and received, how often it was blocked, and one menu to allow it, block it or go back to asking
 - ✅ Per-app rules: allow or block an app altogether, or only for a host, a domain and its subdomains, an address or range, a port or a protocol, incoming or outgoing; each rule reads as a plain sentence
 - ✅ Connection alerts: when an app with no rule reaches out, a card asks what to do, with Allow or Block, once, for 15 minutes, for an hour, until the app quits, or forever, with a countdown to the default answer and a plain-language note on what the connection seems to be and what blocking it may cost
+- ✅ Monitor Only: nothing is blocked and nothing asks, while FilterWall records what your rules would have blocked, so you can tune them before they bite
 - ✅ Silent mode: no alerts, with a default of allow or block that you choose; what was allowed without a rule is marked for review and becomes a rule in two clicks
 - ✅ Block All: one switch that cuts every connection at once, in the window and in the menu bar, plus a pause of 5, 15 or 60 minutes that ends by itself, with the time left always in sight
 - ✅ Rule tester: type an app, a host and a port and see what your rules would do and which rule decides, without opening any connection
@@ -28,13 +29,14 @@
 - ✅ Apps are recognised by their code signature, not by their name, so a renamed copy does not inherit another app's rules
 - ✅ Traffic charts: data in and out over the last minute, hour and day, and the apps that talk the most
 - ✅ An animated network view: your Mac in the centre, apps around it, and connections flowing in the colour of their verdict
-- ✅ Timeline log with search and filters by app, host, verdict and time, and export to CSV
+- ✅ Timeline log with search and filters by app, host, verdict and time, and export to CSV, with or without the hosts and addresses
 - ✅ Menu bar companion: protection state, a live sparkline, the latest connections, profile switch and Block All
 - ✅ Guided setup that walks through enabling the system extension and the network filter
 - ✅ Demo mode with simulated traffic, clearly labelled, to explore the app before the filter is enabled
 - ✅ Import and export rules and profiles as JSON
 - ✅ Launch at login, optional
 - ✅ A short opening presentation, then straight into the dashboard
+- ✅ Diagnostics: whether your rules reached the filter, what the filter has loaded, a report to copy that holds no traffic, and a button that removes the filter and its system extension
 - ✅ Runtime language switch: Português (PT-PT) and English, in the sidebar and in Settings, independent of the system language
 - ✅ Dark mode, Light mode and System mode
 - ✅ Colour identity taken from the logo: burnt orange, amber and signal blue on near-black
@@ -76,9 +78,9 @@ Set your own team in `DEVELOPMENT_TEAM` in `project.yml` (then `xcodegen generat
 
 On first launch, the setup guide asks you to allow the system extension in **System Settings** and then to allow FilterWall to filter network content, or lets you look around in **Demo mode** first. From then on the **Dashboard** shows the protection state, the traffic of the moment and the network view. **Connections** lists every flow as it happens; click one to see its details and turn it into a rule. **Apps** sums up what each app did and sets how it is treated as a whole. **Rules** is where you add, edit, switch off and remove rules, and test a connection against them. **Log** keeps the history, with search and filters. **Blocklists** imports and manages lists of hosts.
 
-When an app with no rule opens a connection, an alert asks you to allow or block it and for how long. If you would rather not be asked, turn on **Silent mode** and choose the default. **Block All** stops everything until you switch it off. The menu bar icon gives you the state, the latest connections, the profiles and Block All without opening the window.
+When an app with no rule opens a connection, an alert asks you to allow or block it and for how long. If you would rather not be asked, turn on **Silent mode** and choose the default. To see what your rules would do before they block anything, start with **Monitor Only** (⇧⌘M). **Block All** stops everything until you switch it off. The menu bar icon gives you the state, the latest connections, the profiles and Block All without opening the window.
 
-**Settings** is where you choose Português (PT-PT) or English, Dark, Light or System appearance, the default action, alerts and notifications, launch at login, import and export rules, and open the [privacy policy](PRIVACY.md): the app collects no data.
+**Settings** is where you choose Português (PT-PT) or English, Dark, Light or System appearance, the default action, alerts and notifications, launch at login, import and export rules, check in **Diagnostics** that the filter has your rules or remove it, and open the [privacy policy](PRIVACY.md): the app collects no data.
 
 ## 🧪 Testing
 
