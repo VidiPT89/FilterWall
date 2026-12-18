@@ -322,8 +322,9 @@ struct RuleEditorView: View {
             }
             .padding(Theme.Space.l)
         }
-        .frame(width: 540, height: 680)
+        .frame(width: 540, height: 640)
         .background(Theme.background)
+        .tint(Theme.brand)
         .onAppear(perform: load)
     }
 

@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The shared press and hover behaviour of every custom button.
 struct FWButtonStyle: ButtonStyle {
-    enum Kind { case primary, secondary, destructive, quiet }
+    enum Kind { case primary, secondary, destructive, positive, quiet }
 
     var kind: Kind = .secondary
     var isCompact = false
@@ -43,7 +43,7 @@ struct FWButtonStyle: ButtonStyle {
 
         private var foreground: Color {
             switch kind {
-            case .primary, .destructive: .white
+            case .primary, .destructive, .positive: .white
             case .secondary, .quiet: Theme.text
             }
         }
@@ -52,6 +52,7 @@ struct FWButtonStyle: ButtonStyle {
             switch kind {
             case .primary: AnyShapeStyle(Theme.brandGradient)
             case .destructive: AnyShapeStyle(Theme.blocked)
+            case .positive: AnyShapeStyle(Theme.allowed)
             case .secondary: AnyShapeStyle(Theme.surfaceRaised)
             case .quiet: AnyShapeStyle(Theme.text.opacity(isHovering ? 0.08 : 0))
             }

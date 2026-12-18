@@ -35,6 +35,7 @@ struct DashboardView: View {
         }
         .confirmationDialog(L.blockAllConfirmTitle.t, isPresented: $isConfirmingUnblock) {
             Button(L.blockAllConfirmButton.t) { model.setBlockAll(false) }
+                .accessibilityIdentifier("confirm-unblock")
             Button(L.cancel.t, role: .cancel) {}
         } message: {
             Text(L.blockAllConfirmMessage.t)

@@ -62,6 +62,7 @@ struct MenuBarPanel: View {
         .padding(Theme.Space.l)
         .frame(width: 340)
         .background(Theme.background)
+        .tint(Theme.brand)
         .confirmationDialog(L.blockAllConfirmTitle.t, isPresented: $isConfirmingUnblock) {
             Button(L.blockAllConfirmButton.t) { model.setBlockAll(false) }
             Button(L.cancel.t, role: .cancel) {}

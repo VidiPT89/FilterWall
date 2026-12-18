@@ -136,6 +136,8 @@ struct ConnectionsView: View {
             }
             Spacer()
             Text(L.connectionsCount.f(visibleFlows.count))
+                .lineLimit(1)
+                .fixedSize()
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
                 .contentTransition(.numericText())

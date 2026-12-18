@@ -18,7 +18,7 @@ struct SettingsView: View {
                 .tabItem { Label(L.settingsAbout.t, systemImage: "info.circle") }
         }
         .frame(width: 560, height: 470)
-        .accessibilityIdentifier("settings")
+        .tint(Theme.brand)
     }
 }
 

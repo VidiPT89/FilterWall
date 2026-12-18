@@ -103,7 +103,7 @@ struct CardBackground: ViewModifier {
                 }
             }
             .background {
-                if let tint { shape.fill(tint.opacity(0.10)) }
+                if let tint { shape.fill(tint.opacity(isTranslucent ? 0.05 : 0.10)) }
             }
             .overlay {
                 shape.strokeBorder((tint ?? Theme.stroke).opacity(tint == nil ? (contrast == .increased ? 3 : 1) : 0.45),

@@ -96,6 +96,8 @@ struct LogView: View {
 
             Spacer()
             Text(L.logCount.f(count))
+                .lineLimit(1)
+                .fixedSize()
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
                 .contentTransition(.numericText())
