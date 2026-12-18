@@ -5,6 +5,8 @@ struct LogFilter: Equatable, Sendable {
     var appKey: String?
     var host: String?
     var action: RuleAction?
+    /// Only connections that were allowed without a rule.
+    var needsReview = false
     var from: Date?
     var to: Date?
 
@@ -12,6 +14,7 @@ struct LogFilter: Equatable, Sendable {
 
     func matches(_ entry: LogEntry) -> Bool {
         if let action, entry.action != action { return false }
+        if needsReview, !entry.needsReview { return false }
         if let appKey, entry.appKey != appKey { return false }
         if let host, !host.isEmpty, !HostName.matches(entry.host, domain: host) { return false }
         if let from, entry.date < from { return false }

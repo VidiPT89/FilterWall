@@ -67,6 +67,12 @@ struct FileStore: Sendable {
     }
 }
 
+extension JSONDecoder {
+    func decodeOrNil<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
+        try? decode(type, from: data)
+    }
+}
+
 /// The user's configuration as it is saved to disk.
 struct SavedState: Codable, Equatable, Sendable {
     var profiles: [Profile] = Profile.defaults()
@@ -77,6 +83,10 @@ struct SavedState: Codable, Equatable, Sendable {
     var alertTimeout: TimeInterval = 30
     /// How many connections each blocklist has blocked.
     var blocklistHits: [UUID: Int] = [:]
+    /// When a timed pause ends. Optional so older files still load.
+    var pausedUntil: Date?
+    /// How often each rule decided a connection, and when it last did.
+    var ruleUsage: [UUID: RuleUsage]?
 
     var activeProfile: Profile {
         get { profiles.first { $0.id == activeProfileID } ?? profiles.first ?? Profile(name: "Home", builtin: .home) }
@@ -92,8 +102,13 @@ struct SavedState: Codable, Equatable, Sendable {
     var config: FilterConfig {
         let profile = activeProfile
         return FilterConfig(rules: profile.rules, defaultAction: profile.defaultAction, isSilent: isSilent,
-                            isBlockAll: isBlockAll, isPaused: isPaused, alertTimeout: alertTimeout)
+                            isBlockAll: isBlockAll, isPaused: isPaused, alertTimeout: alertTimeout, pausedUntil: pausedUntil)
     }
+}
+
+struct RuleUsage: Codable, Equatable, Sendable {
+    var count = 0
+    var lastUsed: Date?
 }
 
 /// Rules and profiles as a portable file.

@@ -35,6 +35,15 @@ struct IPAddress: Hashable, Sendable, Comparable {
         return bytes.dropLast().allSatisfy { $0 == 0 } && bytes.last == 1
     }
 
+    /// Addresses that never leave the local network: private, link-local and unique-local ranges.
+    var isPrivate: Bool {
+        if isIPv4 {
+            return bytes[0] == 10 || (bytes[0] == 172 && (16...31).contains(bytes[1])) || (bytes[0] == 192 && bytes[1] == 168)
+                || (bytes[0] == 169 && bytes[1] == 254)
+        }
+        return bytes[0] & 0xFE == 0xFC || (bytes[0] == 0xFE && bytes[1] & 0xC0 == 0x80)
+    }
+
     fileprivate func masked(prefix: Int, fill: UInt8) -> IPAddress {
         var result = bytes
         for index in result.indices {

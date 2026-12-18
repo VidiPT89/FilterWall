@@ -76,6 +76,8 @@ struct Flow: Codable, Identifiable, Hashable, Sendable {
     var reason: VerdictReason
     var ruleID: UUID?
     var blocklistID: UUID?
+    /// While the flow waits for an answer: when the default will be applied instead.
+    var decideBy: Date?
 
     var displayHost: String {
         if let host, !host.isEmpty { return host }
@@ -241,6 +243,24 @@ struct FilterConfig: Codable, Equatable, Sendable {
     var isBlockAll = false
     var isPaused = false
     var alertTimeout: TimeInterval = 30
+    /// When a timed pause ends by itself. `nil` with `isPaused` means paused until resumed.
+    var pausedUntil: Date?
+
+    func isPaused(at now: Date) -> Bool {
+        guard isPaused else { return false }
+        if let pausedUntil { return now < pausedUntil }
+        return true
+    }
+
+    /// The longest a flow may wait for an answer. The system drops a UDP flow that stays
+    /// paused for 10 seconds, so those get a shorter limit than the user's setting.
+    func decisionTimeout(for proto: TransportProtocol) -> TimeInterval {
+        proto == .tcp ? alertTimeout : min(alertTimeout, FilterConfig.datagramDecisionLimit)
+    }
+
+    static let datagramDecisionLimit: TimeInterval = 8
+    /// More flows than this waiting at once get the default action instead of an alert.
+    static let maxWaitingFlows = 24
 }
 
 struct LogEntry: Codable, Identifiable, Hashable, Sendable {
@@ -258,6 +278,11 @@ struct LogEntry: Codable, Identifiable, Hashable, Sendable {
     var bytesIn: Int64 = 0
     var bytesOut: Int64 = 0
     var duration: TimeInterval = 0
+
+    /// Allowed only because nothing said otherwise: worth a look, and maybe a rule.
+    var needsReview: Bool {
+        action == .allow && (reason == .defaultAction || reason == .alertTimeout)
+    }
 
     init(flow: Flow, now: Date) {
         id = flow.id

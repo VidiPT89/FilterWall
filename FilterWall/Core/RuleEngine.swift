@@ -75,7 +75,7 @@ struct RuleEngine: Sendable {
             if address?.isLoopback == true { return Decision(action: .allow, reason: .system) }
             return Decision(action: .block, reason: .blockAll)
         }
-        if config.isPaused { return Decision(action: .allow, reason: .paused) }
+        if config.isPaused(at: now) { return Decision(action: .allow, reason: .paused) }
         if address?.isLoopback == true { return Decision(action: .allow, reason: .system) }
 
         var best: (rule: Rule, score: Int)?
@@ -129,6 +129,51 @@ struct RuleEngine: Sendable {
         let removed = rules.filter { $0.isExpired(now: now) }.map(\.id)
         rules.removeAll { removed.contains($0.id) }
         return removed
+    }
+
+    // MARK: Conflicts
+
+    /// Why an enabled rule can never be the one that decides.
+    enum Conflict: Equatable, Sendable {
+        /// Another rule with the same conditions and the same action comes first.
+        case duplicate(of: UUID)
+        /// A block rule with the same conditions always wins over this allow rule.
+        case overridden(by: UUID)
+
+        var isDuplicate: Bool {
+            if case .duplicate = self { return true }
+            return false
+        }
+    }
+
+    /// Finds rules that share their exact conditions with another enabled rule and so never apply.
+    static func conflicts(in rules: [Rule], now: Date = Date()) -> [UUID: Conflict] {
+        struct Conditions: Hashable {
+            var app: String?
+            var target: RuleTarget
+            var ports: PortRange?
+            var proto: TransportProtocol?
+            var direction: FlowDirection?
+        }
+        var groups: [Conditions: [Rule]] = [:]
+        for rule in rules where rule.isEnabled && !rule.isExpired(now: now) && rule.lifetime != .once {
+            let target: RuleTarget = switch rule.target {
+            case .host(let host): .host(HostName.normalize(host))
+            case .domain(let domain): .domain(HostName.normalize(domain))
+            default: rule.target
+            }
+            let key = Conditions(app: rule.app?.key, target: target, ports: rule.ports, proto: rule.proto, direction: rule.direction)
+            groups[key, default: []].append(rule)
+        }
+        var result: [UUID: Conflict] = [:]
+        for group in groups.values where group.count > 1 {
+            // The winner is the first block rule, or the first rule when none blocks.
+            let winner = group.first { $0.action == .block } ?? group[0]
+            for rule in group where rule.id != winner.id {
+                result[rule.id] = rule.action == winner.action ? .duplicate(of: winner.id) : .overridden(by: winner.id)
+            }
+        }
+        return result
     }
 
     // MARK: Matching

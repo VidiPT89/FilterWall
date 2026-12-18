@@ -55,7 +55,7 @@ final class DemoBackend: FilterBackend {
             guard let action = decision.action, decision.reason != .defaultAction else { continue }
             events.append(settle(id, action: action, reason: decision.reason, ruleID: decision.ruleID))
         }
-        // Block All and new block rules cut connections that are already open.
+        // A timed pause that ran out, Block All and new block rules cut connections that are already open.
         for (id, item) in live where engine.evaluate(item.flow.request).action == .block {
             live.removeValue(forKey: id)
             events.append(.closed(id: id, bytesIn: item.flow.bytesIn, bytesOut: item.flow.bytesOut, at: Date()))
@@ -142,7 +142,10 @@ final class DemoBackend: FilterBackend {
         switch decision.action {
         case .allow: track(flow)
         case .block: flow.endedAt = now
-        case nil: pending[flow.id] = (flow, now.addingTimeInterval(engine.config.alertTimeout))
+        case nil:
+            let deadline = now.addingTimeInterval(engine.config.decisionTimeout(for: flow.proto))
+            flow.decideBy = deadline
+            pending[flow.id] = (flow, deadline)
         }
         return .opened(flow, consumedRule: decision.consumedRuleID)
     }

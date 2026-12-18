@@ -395,6 +395,109 @@ section("Host names") {
     expect(HostName.parentDomain("a.b.example.com") == "example.com" && HostName.parentDomain("example.com") == "example.com", "parent domain")
 }
 
+section("Timed pause and waiting limits") {
+    let start = Date(timeIntervalSinceReferenceDate: 1_000_000)
+    var config = FilterConfig(rules: [Rule(app: browser, action: .block)], isPaused: true)
+    config.pausedUntil = start.addingTimeInterval(300)
+    let timed = RuleEngine(config: config)
+    expect(timed.evaluate(request(), now: start).reason == .paused, "a timed pause allows everything while it lasts")
+    expect(timed.evaluate(request(), now: start.addingTimeInterval(299)).action == .allow, "still paused just before the end")
+    expect(timed.evaluate(request(), now: start.addingTimeInterval(300)).action == .block, "rules apply again when the pause runs out")
+    config.pausedUntil = nil
+    expect(RuleEngine(config: config).evaluate(request(), now: start.addingTimeInterval(1e7)).reason == .paused, "an open pause lasts until resumed")
+    config.isPaused = false
+    config.pausedUntil = start.addingTimeInterval(300)
+    expect(!config.isPaused(at: start), "an end date alone does not pause")
+
+    var limits = FilterConfig(alertTimeout: 30)
+    expect(limits.decisionTimeout(for: .tcp) == 30, "TCP waits as long as the user chose")
+    expect(limits.decisionTimeout(for: .udp) == 8 && limits.decisionTimeout(for: .other) == 8, "datagrams wait less than the system's 10 seconds")
+    limits.alertTimeout = 5
+    expect(limits.decisionTimeout(for: .udp) == 5, "a shorter setting is kept")
+    expect(FilterConfig.datagramDecisionLimit < 10, "the datagram limit stays under the system's")
+
+    let old = Data(#"{"rules":[],"defaultAction":"allow","isSilent":false,"isBlockAll":false,"isPaused":true,"alertTimeout":30}"#.utf8)
+    expect(IPCCoding.decode(FilterConfig.self, from: old)?.isPaused(at: start) == true, "a config saved before timed pauses still loads")
+    let state = Data(#"{"profiles":[],"isSilent":true,"isBlockAll":false,"isPaused":false,"alertTimeout":30,"blocklistHits":[]}"#.utf8)
+    expect(FileStore.decoder().decodeOrNil(SavedState.self, from: state)?.isSilent == true, "a state saved before rule usage still loads")
+}
+
+section("Rule conflicts") {
+    let allow = Rule(app: browser, action: .allow, target: .domain("example.com"))
+    let block = Rule(app: browser, action: .block, target: .domain("Example.com."))
+    let twin = Rule(app: browser, action: .allow, target: .domain("example.com"))
+    let other = Rule(app: mail, action: .allow, target: .domain("example.com"))
+    let narrower = Rule(app: browser, action: .allow, target: .domain("example.com"), ports: PortRange(443))
+    expect(RuleEngine.conflicts(in: [allow, other, narrower]).isEmpty, "different conditions never conflict")
+    let found = RuleEngine.conflicts(in: [allow, block, twin, other, narrower])
+    expect(found[allow.id] == .overridden(by: block.id) && found[twin.id] == .overridden(by: block.id), "a block rule with the same conditions wins")
+    expect(found[block.id] == nil && found.count == 2, "the winner itself is not flagged")
+    expect(RuleEngine.conflicts(in: [allow, twin])[twin.id] == .duplicate(of: allow.id), "the second identical rule is a duplicate")
+    var disabled = block
+    disabled.isEnabled = false
+    expect(RuleEngine.conflicts(in: [allow, disabled]).isEmpty, "disabled rules are left out")
+    var once = block
+    once.lifetime = .once
+    expect(RuleEngine.conflicts(in: [allow, once]).isEmpty, "one-time rules are left out")
+    // The flags agree with what the engine really does.
+    expect(engine([allow, block, twin]).evaluate(request()).ruleID == block.id, "the engine picks the same winner")
+}
+
+section("Connection insight") {
+    func kind(_ host: String?, _ port: Int, _ proto: TransportProtocol = .tcp, address: String = "93.184.216.34",
+              _ direction: FlowDirection = .outbound) -> ConnectionKind {
+        ConnectionKind.classify(host: host, address: address, port: port, proto: proto, direction: direction)
+    }
+    expect(kind("www.example.com", 443) == .secureWeb && kind("www.example.com", 80) == .web, "web ports")
+    expect(kind("imap.example.com", 993) == .mail && kind("smtp.example.com", 587) == .mail, "mail ports")
+    expect(kind(nil, 53, .udp) == .nameLookup && kind(nil, 123, .udp) == .timeSync, "name lookups and time")
+    expect(kind("telemetry.example.com", 443) == .tracking && kind("ads-api.example.com", 443) == .tracking, "names that suggest tracking")
+    expect(kind("roads.example.com", 443) == .secureWeb && kind("download.example.com", 443) == .secureWeb, "whole labels only, not parts of words")
+    expect(kind("updates.example.com", 443) == .softwareUpdate, "names that suggest updates")
+    expect(kind("stun.example.com", 3478, .udp) == .calls && kind("host.example.com", 22) == .remoteLogin, "calls and remote login")
+    expect(kind("nas.local", 445, address: "192.168.1.20") == .fileSharing && kind(nil, 5353, .udp) == .localDiscovery, "local services")
+    expect(kind(nil, 9000, address: "192.168.1.20") == .localNetwork && kind(nil, 9000, address: "8.8.8.8") == .unknown, "local addresses")
+    expect(kind("peer.example.com", 51000, .tcp, .inbound) == .incoming, "incoming connections")
+    expect(IPAddress("10.1.2.3")!.isPrivate && IPAddress("172.20.0.1")!.isPrivate && IPAddress("fe80::1")!.isPrivate
+        && IPAddress("fd12::1")!.isPrivate, "private ranges")
+    expect(!IPAddress("172.32.0.1")!.isPrivate && !IPAddress("8.8.8.8")!.isPrivate && !IPAddress("2001:db8::1")!.isPrivate, "public ranges")
+}
+
+section("Apps and review") {
+    func entry(_ app: AppIdentity, host: String, state: FlowState, reason: VerdictReason, bytes: Int64 = 0, at offset: TimeInterval) -> LogEntry {
+        var flow = Flow(id: UUID(), app: app, host: host, address: "192.0.2.1", port: 443, proto: .tcp, direction: .outbound,
+                        startedAt: Date(timeIntervalSinceReferenceDate: offset), state: state, reason: reason)
+        flow.bytesIn = bytes
+        return LogEntry(flow: flow, now: flow.startedAt)
+    }
+    let entries = [
+        entry(browser, host: "a.example.com", state: .allowed, reason: .rule, bytes: 100, at: 10),
+        entry(browser, host: "b.example.com", state: .blocked, reason: .rule, at: 30),
+        entry(browser, host: "a.example.com", state: .allowed, reason: .defaultAction, bytes: 50, at: 20),
+        entry(mail, host: "imap.example.com", state: .allowed, reason: .alertTimeout, at: 40),
+    ]
+    let summary = AppActivity.summarize(entries)
+    expect(summary.map(\.key) == [mail.key, browser.key], "the most recently active app comes first")
+    let web = summary[1]
+    expect(web.allowed == 2 && web.blocked == 1 && web.bytes == 150 && web.hosts.count == 2, "totals per app")
+    expect(web.lastSeen == Date(timeIntervalSinceReferenceDate: 30), "the last activity is the newest entry")
+    expect(entries.map(\.needsReview) == [false, false, true, true], "allowed without a rule needs review")
+    var filter = LogFilter()
+    filter.needsReview = true
+    expect(LogStore(entries: entries).filtered(filter).count == 2, "the log can show only what needs review")
+
+    expect(AppPolicy.of(appKey: browser.key, in: []) == .ask, "no rule: ask")
+    expect(AppPolicy.of(appKey: browser.key, in: [Rule(app: browser, action: .allow)]) == .always(.allow), "one blanket rule")
+    expect(AppPolicy.of(appKey: browser.key, in: [Rule(app: browser, action: .allow), Rule(app: browser, action: .block)]) == .always(.block),
+           "block wins between blanket rules")
+    expect(AppPolicy.of(appKey: browser.key, in: [Rule(app: browser, action: .allow), Rule(app: browser, action: .block, target: .host("x.example.com"))])
+        == .custom(rules: 2), "exceptions make it custom")
+    expect(AppPolicy.of(appKey: browser.key, in: [Rule(app: mail, action: .block), Rule(app: nil, action: .block)]) == .ask, "other apps' rules do not count")
+    var temporary = Rule(app: browser, action: .allow)
+    temporary.lifetime = .untilQuit
+    expect(!temporary.coversWholeApp && AppPolicy.of(appKey: browser.key, in: [temporary]) == .custom(rules: 1), "temporary rules are not a lasting policy")
+}
+
 section("Texts") {
     expect(Set(Strings.table.keys) == Set(L.allCases), "every key has an entry")
     func placeholders(_ text: String) -> [String] {

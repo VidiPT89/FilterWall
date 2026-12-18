@@ -86,8 +86,9 @@ final class FilterCore: @unchecked Sendable {
                 emit(.opened(flow, consumedRule: decision.consumedRuleID))
                 return .drop()
             case nil:
-                guard let proxy = appProxy() else {
-                    // Nobody to ask: fall back to the default straight away.
+                // Nobody to ask, or too many already waiting: apply the default straight away,
+                // so a burst of connections can never leave the network hanging on alerts.
+                guard pending.count < FilterConfig.maxWaitingFlows, let proxy = appProxy() else {
                     let fallback = engine.timeoutDecision()
                     flow.state = fallback.state
                     flow.reason = fallback.reason
@@ -96,10 +97,12 @@ final class FilterCore: @unchecked Sendable {
                     return fallback.action == .allow ? Self.allowAndReport() : .drop()
                 }
                 let id = flow.id
+                let limit = engine.config.decisionTimeout(for: flow.proto)
+                flow.decideBy = flow.startedAt.addingTimeInterval(limit)
                 let timeout = DispatchWorkItem { [weak self] in self?.resolve(id, action: nil) }
                 let core = self
                 pending[id] = Pending(systemFlow: systemFlow, flow: flow, timeout: timeout)
-                queue.asyncAfter(deadline: .now() + engine.config.alertTimeout, execute: timeout)
+                queue.asyncAfter(deadline: .now() + limit, execute: timeout)
                 emit(.opened(flow, consumedRule: nil))
                 flush()
                 proxy.requestDecision(IPCCoding.encode(flow)) { answer in
