@@ -195,14 +195,14 @@ final class AlertPanelController {
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(450))
                 guard let self, model.alerts.isEmpty || model.isIntroVisible || model.isSetupVisible else { return }
-                panel?.orderOut(nil)
+                self.panel?.orderOut(nil)
             }
             return
         }
-        let panel = panel ?? makePanel()
-        self.panel = panel
-        position(panel)
-        if !panel.isVisible { panel.orderFrontRegardless() }
+        let shown = panel ?? makePanel()
+        panel = shown
+        position(shown)
+        if !shown.isVisible { shown.orderFrontRegardless() }
     }
 
     private func makePanel() -> NSPanel {
