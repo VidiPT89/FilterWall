@@ -46,6 +46,7 @@ struct AlertStackView: View {
         }
         .padding(isInPanel ? Theme.Space.l : Theme.Space.m)
         .frame(maxWidth: .infinity, maxHeight: isInPanel ? .infinity : nil, alignment: .top)
+        .tint(Theme.brand)
         .animation(.fw(reduceMotion), value: groups.map(\.id))
     }
 
@@ -149,7 +150,7 @@ private struct AlertCard: View {
         } label: {
             Label(action.label, systemImage: Theme.symbol(for: action))
         }
-        .buttonStyle(.fw(action == .allow ? .primary : .destructive, compact: true))
+        .buttonStyle(.fw(action == .allow ? .positive : .destructive, compact: true))
         .accessibilityIdentifier(action == .allow ? "alert-allow" : "alert-block")
         // Only the first card owns the shortcuts, so they are never ambiguous.
         return Group {
@@ -188,11 +189,12 @@ final class AlertPanelController {
     }
 
     func sync() {
-        if model.alerts.isEmpty {
+        // Alerts wait while the opening presentation or the setup guide has the window.
+        if model.alerts.isEmpty || model.isIntroVisible || model.isSetupVisible {
             // Leave time for the last card to animate away.
             Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(450))
-                guard let self, model.alerts.isEmpty else { return }
+                guard let self, model.alerts.isEmpty || model.isIntroVisible || model.isSetupVisible else { return }
                 panel?.orderOut(nil)
             }
             return

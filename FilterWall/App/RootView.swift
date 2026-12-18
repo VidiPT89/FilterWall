@@ -23,8 +23,11 @@ struct RootView: View {
         }
         .frame(minWidth: 1000, minHeight: 650)
         .background(Theme.background)
+        .tint(Theme.brand)
         .animation(.fw(reduceMotion), value: model.isIntroVisible)
         .animation(.fw(reduceMotion), value: model.isSetupVisible)
+        .onChange(of: model.isIntroVisible) { model.onAlertsChanged?() }
+        .onChange(of: model.isSetupVisible) { model.onAlertsChanged?() }
         .sheet(item: $model.ruleDraft) { draft in
             RuleEditorView(draft: draft)
         }

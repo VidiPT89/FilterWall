@@ -62,6 +62,7 @@ struct IntroView: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: dismiss)
         .accessibilityAction(named: Text(L.introSkip.t), dismiss)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("intro")
         .onAppear(perform: begin)
         .onDisappear {

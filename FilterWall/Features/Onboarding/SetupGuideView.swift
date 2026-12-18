@@ -41,6 +41,7 @@ struct SetupGuideView: View {
             }
             .padding(Theme.Space.xxl)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("setup-guide")
         .onChange(of: model.extensionManager.status) { _, status in
             // Move on by itself once macOS reports the approval.
