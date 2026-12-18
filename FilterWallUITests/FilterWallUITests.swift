@@ -46,6 +46,9 @@ final class FilterWallUITests: XCTestCase {
         open("connections")
         XCTAssertTrue(element("connections-list").waitForExistence(timeout: 10))
         snapshot("connections")
+        open("apps")
+        XCTAssertTrue(element("apps-list").waitForExistence(timeout: 10))
+        snapshot("apps")
         open("rules")
         XCTAssertTrue(app.buttons["rules-new"].waitForExistence(timeout: 5))
         snapshot("rules")
@@ -58,8 +61,8 @@ final class FilterWallUITests: XCTestCase {
         open("dashboard")
         XCTAssertTrue(element("protection-status").waitForExistence(timeout: 5))
 
-        // The same sections answer to Command-1…5.
-        app.typeKey("3", modifierFlags: .command)
+        // The same sections answer to Command-1…6.
+        app.typeKey("4", modifierFlags: .command)
         XCTAssertTrue(app.buttons["rules-new"].waitForExistence(timeout: 5))
         app.typeKey("1", modifierFlags: .command)
         XCTAssertTrue(element("protection-status").waitForExistence(timeout: 5))
@@ -97,6 +100,39 @@ final class FilterWallUITests: XCTestCase {
         sentence.rightClick()
         app.menuItems["Delete"].click()
         XCTAssertTrue(sentence.waitForNonExistence(timeout: 5))
+    }
+
+    func testTestsAConnectionAgainstTheRules() {
+        open("rules")
+        app.buttons["rules-test"].click()
+        let destination = app.textFields["tester-destination"]
+        XCTAssertTrue(destination.waitForExistence(timeout: 5))
+        destination.click()
+        destination.typeText("pixel.adgrid.example")
+        // The demo rules block that domain for every app.
+        XCTAssertTrue(app.staticTexts["Would be blocked"].waitForExistence(timeout: 5))
+        snapshot("rule-tester")
+        app.buttons["tester-done"].click()
+        XCTAssertTrue(destination.waitForNonExistence(timeout: 5))
+    }
+
+    func testPausesForAWhileAndResumes() {
+        let pause = element("pause-menu")
+        XCTAssertTrue(pause.waitForExistence(timeout: 5))
+        pause.click()
+        app.menuItems["Pause for 5 Minutes"].click()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value BEGINSWITH 'Paused' OR label BEGINSWITH 'Paused'")).firstMatch
+            .waitForExistence(timeout: 5))
+        snapshot("paused")
+        element("pause-menu").click()
+        XCTAssertTrue(app.staticTexts["Demo mode"].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testSwitchesLanguageFromTheSidebar() {
+        element("language-pt").click()
+        XCTAssertTrue(app.staticTexts["Aplicações"].waitForExistence(timeout: 5))
+        element("language-en").click()
+        XCTAssertTrue(app.staticTexts["Apps"].waitForExistence(timeout: 5))
     }
 
     func testAnswersAnAlert() {

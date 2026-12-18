@@ -159,6 +159,142 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.rule(rule.id))
     }
 
+    func testDeletedRulesCanBeBroughtBack() {
+        let before = model.rules.map(\.id)
+        let victims = Set([before[1], before[3]])
+        model.deleteRules(victims)
+        XCTAssertEqual(model.rules.count, before.count - 2)
+        XCTAssertEqual(model.notice?.canUndo, true)
+        model.undoDelete()
+        XCTAssertEqual(model.rules.map(\.id), before, "rules return to where they were")
+        XCTAssertEqual(backend.configs.last?.rules.count, before.count)
+        XCTAssertNil(model.notice)
+        model.undoDelete()
+        XCTAssertEqual(model.rules.count, before.count, "undoing twice adds nothing")
+    }
+
+    func testTimedAlertAnswersCreateExpiringRules() {
+        let pending = flow(.pending, host: "cdn.example.com")
+        model.answer(pending, action: .allow, duration: .minutes15, scope: .domain)
+        guard case .until(let end)? = model.rules.first?.lifetime else { return XCTFail("expected an expiring rule") }
+        XCTAssertEqual(end.timeIntervalSinceNow, 15 * 60, accuracy: 5)
+        model.answer(pending, action: .block, duration: .hour, scope: .hostAndPort)
+        guard case .until(let later)? = model.rules.first?.lifetime else { return XCTFail("expected an expiring rule") }
+        XCTAssertEqual(later.timeIntervalSinceNow, 3600, accuracy: 5)
+    }
+
+    func testAlertDeadlineIsShorterForDatagrams() {
+        var udp = flow(.pending, port: 3478)
+        udp.proto = .udp
+        let tcp = flow(.pending)
+        XCTAssertEqual(model.alertDeadline(tcp).timeIntervalSince(tcp.startedAt), 30, accuracy: 0.01)
+        XCTAssertEqual(model.alertDeadline(udp).timeIntervalSince(udp.startedAt), 8, accuracy: 0.01)
+        udp.decideBy = udp.startedAt.addingTimeInterval(3)
+        XCTAssertEqual(model.alertDeadline(udp).timeIntervalSince(udp.startedAt), 3, accuracy: 0.01, "the filter's own deadline wins")
+    }
+
+    func testTimedPause() {
+        model.pause(for: .minutes5)
+        XCTAssertEqual(model.protection, .paused)
+        XCTAssertEqual(model.pauseRemaining ?? 0, 300, accuracy: 3)
+        XCTAssertEqual(backend.configs.last?.isPaused, true)
+        XCTAssertNotNil(backend.configs.last?.pausedUntil)
+
+        model.pause(for: .untilResumed)
+        XCTAssertNil(model.pauseRemaining)
+        XCTAssertNil(backend.configs.last?.pausedUntil)
+        XCTAssertEqual(model.protection, .paused)
+
+        model.setPaused(false)
+        XCTAssertEqual(model.protection, .protected)
+        XCTAssertNil(model.saved.pausedUntil)
+    }
+
+    func testRuleUsageIsCounted() {
+        let rule = Rule(app: chat, action: .block, target: .host("ads.example.com"))
+        model.save(rule)
+        XCTAssertNil(model.usage(of: rule.id))
+        var blocked = flow(.blocked, host: "ads.example.com")
+        blocked.ruleID = rule.id
+        backend.send(.opened(blocked, consumedRule: nil), .opened(blocked, consumedRule: nil))
+        XCTAssertEqual(model.usage(of: rule.id)?.count, 2)
+        XCTAssertNotNil(model.usage(of: rule.id)?.lastUsed)
+        model.deleteRules([rule.id])
+        XCTAssertNil(model.usage(of: rule.id), "usage goes with the rule")
+    }
+
+    func testRuleConflictsAreReported() {
+        let allow = Rule(app: chat, action: .allow, target: .host("same.example.com"))
+        let block = Rule(app: chat, action: .block, target: .host("same.example.com"))
+        model.save(allow)
+        model.save(block)
+        XCTAssertEqual(model.ruleConflicts[allow.id], .overridden(by: block.id))
+        XCTAssertNil(model.ruleConflicts[block.id])
+    }
+
+    func testRuleTester() {
+        model.deleteRules(Set(model.rules.map(\.id)))
+        let request = FlowRequest(app: chat, host: "api.example.com", address: "192.0.2.1", port: 443, proto: .tcp, direction: .outbound)
+        XCTAssertNil(model.test(request).action, "with no rule the user would be asked")
+        let rule = Rule(app: chat, action: .block, target: .domain("example.com"))
+        model.save(rule)
+        XCTAssertEqual(model.test(request).ruleID, rule.id)
+        XCTAssertEqual(model.test(request).action, .block)
+        XCTAssertEqual(model.rules.count, 1, "testing changes nothing")
+        model.setSilent(true)
+        var other = request
+        other.host = "other.example.org"
+        XCTAssertEqual(model.test(other).reason, .defaultAction)
+    }
+
+    func testAppPolicyAndActivity() {
+        XCTAssertEqual(model.policy(for: chat), .ask)
+        model.setPolicy(.block, for: chat)
+        XCTAssertEqual(model.policy(for: chat), .always(.block))
+        XCTAssertEqual(backend.configs.last?.rules.first?.app, chat)
+        model.setPolicy(.allow, for: chat)
+        XCTAssertEqual(model.policy(for: chat), .always(.allow))
+        XCTAssertEqual(model.rules.filter { $0.app == chat }.count, 1, "the old blanket rule is replaced")
+
+        model.save(Rule(app: chat, action: .block, target: .host("ads.example.com")))
+        XCTAssertEqual(model.policy(for: chat), .custom(rules: 2))
+        model.setPolicy(nil, for: chat)
+        XCTAssertEqual(model.policy(for: chat), .custom(rules: 1), "rules for single destinations are kept")
+
+        backend.send(.opened(flow(.allowed), consumedRule: nil), .opened(flow(.blocked, host: "ads.example.com"), consumedRule: nil))
+        let item = model.appActivity.first { $0.app == chat }
+        XCTAssertEqual(item?.activity.allowed, 1)
+        XCTAssertEqual(item?.activity.blocked, 1)
+        XCTAssertEqual(model.appActivity.first?.app, chat, "apps with activity come first")
+        XCTAssertGreaterThan(model.appActivity.count, 1, "apps that only have rules are listed too")
+    }
+
+    func testConnectionsAllowedWithoutRuleNeedReview() {
+        var unanswered = flow(.allowed, host: "new.example.com")
+        unanswered.reason = .alertTimeout
+        backend.send(.opened(unanswered, consumedRule: nil), .opened(flow(.allowed), consumedRule: nil))
+        XCTAssertEqual(model.reviewCount, 1)
+        let entry = try! XCTUnwrap(model.log.entries.first { $0.needsReview })
+        model.draftRule(from: entry)
+        XCTAssertEqual(model.ruleDraft?.rule.target, .host("new.example.com"))
+        XCTAssertEqual(model.ruleDraft?.rule.action, .block)
+        XCTAssertEqual(model.ruleDraft?.rule.app, chat)
+        XCTAssertEqual(model.section, .rules)
+    }
+
+    func testInsightTextExistsForEveryKind() {
+        for language in Language.allCases {
+            model.setLanguage(language)
+            for kind in ConnectionKind.allCases {
+                XCTAssertFalse(InsightText.summary(kind).isEmpty)
+                XCTAssertFalse(InsightText.cost(kind).isEmpty)
+            }
+        }
+        model.setLanguage(.en)
+        XCTAssertEqual(Format.clock(245), "4:05")
+        XCTAssertEqual(Format.clock(3725), "1:02:05")
+    }
+
     func testConsumedOneTimeRuleIsRemoved() {
         var once = Rule(app: chat, action: .allow)
         once.lifetime = .once
