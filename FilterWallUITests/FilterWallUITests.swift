@@ -68,6 +68,7 @@ final class FilterWallUITests: XCTestCase {
     private func open(_ section: String) {
         let arrived = app.windows.matching(NSPredicate(format: "title ==[c] %@", section)).firstMatch
         for _ in 0..<3 {
+            app.activate()
             app.buttons["nav-" + section].click()
             if arrived.waitForExistence(timeout: 4) { return }
         }
@@ -193,10 +194,15 @@ final class FilterWallUITests: XCTestCase {
         XCTAssertTrue(alerts.waitForExistence(timeout: patience))
         // The scripted demo raises one alert from Quill Chat about a second after launch.
         sleep(3)
-        alerts.click()
         // The newest alert is on top; in the scripted demo that is Quill Chat.
         let block = app.buttons["alert-block"].firstMatch
-        XCTAssertTrue(block.waitForExistence(timeout: 10))
+        // Another app's window in front can swallow the click, so the list is opened until it shows.
+        for _ in 0..<3 where !block.exists {
+            app.activate()
+            alerts.click()
+            _ = block.waitForExistence(timeout: 6)
+        }
+        XCTAssertTrue(block.exists)
         snapshot("alert")
         block.click()
         app.typeKey(.escape, modifierFlags: [])
