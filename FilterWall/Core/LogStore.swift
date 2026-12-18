@@ -7,6 +7,8 @@ struct LogFilter: Equatable, Sendable {
     var action: RuleAction?
     /// Only connections that were allowed without a rule.
     var needsReview = false
+    /// Only connections that monitoring let through and would otherwise be blocked.
+    var wouldBlock = false
     var from: Date?
     var to: Date?
 
@@ -15,6 +17,7 @@ struct LogFilter: Equatable, Sendable {
     func matches(_ entry: LogEntry) -> Bool {
         if let action, entry.action != action { return false }
         if needsReview, !entry.needsReview { return false }
+        if wouldBlock, entry.wouldBlock != true { return false }
         if let appKey, entry.appKey != appKey { return false }
         if let host, !host.isEmpty, !HostName.matches(entry.host, domain: host) { return false }
         if let from, entry.date < from { return false }
@@ -53,18 +56,22 @@ struct LogStore: Sendable {
     /// Updates the totals of a recent entry once its connection moves data or closes.
     @discardableResult
     mutating func update(id: UUID, bytesIn: Int64, bytesOut: Int64, duration: TimeInterval, searchLimit: Int = 4000) -> LogEntry? {
+        // Most updates are for recent entries; a connection that stayed open for long is found by the full pass.
         let lowest = max(0, entries.count - searchLimit)
-        var index = entries.count - 1
-        while index >= lowest {
-            if entries[index].id == id {
-                entries[index].bytesIn = bytesIn
-                entries[index].bytesOut = bytesOut
-                entries[index].duration = duration
-                return entries[index]
-            }
-            index -= 1
-        }
-        return nil
+        let index = entries[lowest...].lastIndex { $0.id == id } ?? entries[..<lowest].lastIndex { $0.id == id }
+        guard let index else { return nil }
+        entries[index].bytesIn = bytesIn
+        entries[index].bytesOut = bytesOut
+        entries[index].duration = duration
+        return entries[index]
+    }
+
+    /// Keeps the last line written for each connection: a connection saved while open is saved again when it closes.
+    static func deduplicated(_ entries: [LogEntry]) -> [LogEntry] {
+        var last: [UUID: Int] = [:]
+        for (index, entry) in entries.enumerated() { last[entry.id] = index }
+        guard last.count != entries.count else { return entries }
+        return entries.enumerated().filter { last[$0.element.id] == $0.offset }.map(\.element)
     }
 
     /// Drops what is too old or beyond the size limit. Returns true when anything was removed.
@@ -93,17 +100,34 @@ struct LogStore: Sendable {
 
     // MARK: Export
 
-    static let csvHeader = "date,app,host,address,port,protocol,direction,action,reason,bytes_in,bytes_out,duration_s"
+    static let csvHeader = "date,app,host,address,port,protocol,direction,action,reason,bytes_in,bytes_out,duration_s,would_block"
 
-    static func csv(_ entries: [LogEntry]) -> String {
+    /// With `hidingAddresses`, each host and address is replaced by a stand-in ("host-1", "address-1")
+    /// that stays the same within the file, so the shape of the traffic survives but not where it went.
+    static func csv(_ entries: [LogEntry], hidingAddresses: Bool = false) -> String {
         let formatter = ISO8601DateFormatter()
         var lines = [csvHeader]
         lines.reserveCapacity(entries.count + 1)
+        var hosts: [String: String] = [:], addresses: [String: String] = [:]
+        func standIn(_ value: String, in known: inout [String: String], prefix: String) -> String {
+            if let name = known[value] { return name }
+            let name = "\(prefix)-\(known.count + 1)"
+            known[value] = name
+            return name
+        }
         for entry in entries {
+            var host = entry.host, address = entry.address
+            if hidingAddresses {
+                // An entry with no host name shows its address in both columns.
+                let hostIsAddress = host == address || IPAddress(host) != nil
+                address = address.isEmpty ? "" : standIn(address, in: &addresses, prefix: "address")
+                host = hostIsAddress ? standIn(entry.host, in: &addresses, prefix: "address") : standIn(host, in: &hosts, prefix: "host")
+            }
             let fields = [
-                formatter.string(from: entry.date), entry.appName, entry.host, entry.address, String(entry.port),
+                formatter.string(from: entry.date), entry.appName, host, address, String(entry.port),
                 entry.proto.rawValue, entry.direction.rawValue, entry.action.rawValue, entry.reason.rawValue,
                 String(entry.bytesIn), String(entry.bytesOut), String(format: "%.1f", entry.duration),
+                entry.wouldBlock == true ? "true" : "false",
             ]
             lines.append(fields.map(csvField).joined(separator: ","))
         }

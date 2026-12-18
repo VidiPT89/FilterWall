@@ -58,6 +58,12 @@ struct FileStore: Sendable {
         }
     }
 
+    /// Sets a file aside under another name, replacing an earlier copy.
+    func keepCopy(of name: String, as copy: String) {
+        try? FileManager.default.removeItem(at: url(copy))
+        try? FileManager.default.copyItem(at: url(name), to: url(copy))
+    }
+
     func remove(_ name: String) {
         try? FileManager.default.removeItem(at: url(name))
     }
@@ -87,6 +93,8 @@ struct SavedState: Codable, Equatable, Sendable {
     var pausedUntil: Date?
     /// How often each rule decided a connection, and when it last did.
     var ruleUsage: [UUID: RuleUsage]?
+    /// Watch only. Optional so older files still load.
+    var isMonitoring: Bool?
 
     var activeProfile: Profile {
         get { profiles.first { $0.id == activeProfileID } ?? profiles.first ?? Profile(name: "Home", builtin: .home) }
@@ -102,7 +110,8 @@ struct SavedState: Codable, Equatable, Sendable {
     var config: FilterConfig {
         let profile = activeProfile
         return FilterConfig(rules: profile.rules, defaultAction: profile.defaultAction, isSilent: isSilent,
-                            isBlockAll: isBlockAll, isPaused: isPaused, alertTimeout: alertTimeout, pausedUntil: pausedUntil)
+                            isBlockAll: isBlockAll, isPaused: isPaused, alertTimeout: alertTimeout, pausedUntil: pausedUntil,
+                            isMonitoring: isMonitoring ?? false)
     }
 }
 

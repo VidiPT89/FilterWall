@@ -67,4 +67,8 @@ private final class IPCEndpoint: NSObject, FilterProviderIPC, @unchecked Sendabl
     func appDidQuit(_ appKey: String) {
         FilterCore.shared.appDidQuit(appKey)
     }
+
+    func status(reply: @escaping @Sendable (Data) -> Void) {
+        reply(IPCCoding.encode(FilterCore.shared.status()))
+    }
 }

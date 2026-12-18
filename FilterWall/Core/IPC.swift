@@ -10,6 +10,8 @@ import Foundation
     func updateBlocklists(_ data: Data, reply: @escaping @Sendable (Bool) -> Void)
     /// Removes "until quit" rules for an app that has quit.
     func appDidQuit(_ appKey: String)
+    /// A `FilterStatus`: what the filter has loaded and how busy it is.
+    func status(reply: @escaping @Sendable (Data) -> Void)
 }
 
 /// Calls the filter extension makes on the app.

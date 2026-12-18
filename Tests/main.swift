@@ -166,13 +166,63 @@ section("Defaults, silent mode, pause and Block All") {
     expect(engine([Rule(app: browser, action: .block)], paused: true).evaluate(request()).reason == .paused, "a paused filter allows everything")
     expect(engine([], blockAll: true, paused: true).evaluate(request()).action == .block, "Block All beats pause")
 
-    let dns = FlowRequest(app: AppIdentity(signingID: "com.apple.mDNSResponder", name: "mDNSResponder"), host: nil,
-                          address: "1.1.1.1", port: 53, proto: .udp, direction: .outbound)
-    expect(SystemBypass.isEssential(dns, ownBundlePrefix: "dev.ividi.FilterWall"), "name resolution is never filtered")
-    expect(!SystemBypass.isEssential(request(), ownBundlePrefix: "dev.ividi.FilterWall"), "ordinary apps are filtered")
-    let own = FlowRequest(app: AppIdentity(signingID: "dev.ividi.FilterWall.Extension", teamID: "T", name: "x"), host: nil,
-                          address: "1.1.1.1", port: 443, proto: .tcp, direction: .outbound)
-    expect(SystemBypass.isEssential(own, ownBundlePrefix: "dev.ividi.FilterWall"), "the filter never blocks itself")
+    let ownIDs: Set<String> = ["dev.ividi.FilterWall", "dev.ividi.FilterWall.Extension"]
+    func essential(_ app: AppIdentity, port: Int = 443, proto: TransportProtocol = .tcp, address: String = "1.1.1.1") -> Bool {
+        SystemBypass.isEssential(FlowRequest(app: app, host: nil, address: address, port: port, proto: proto, direction: .outbound),
+                                 ownIdentifiers: ownIDs, ownTeamID: "TEAM123456")
+    }
+    expect(essential(AppIdentity(signingID: "com.apple.mDNSResponder", name: "mDNSResponder"), port: 53, proto: .udp), "name resolution is never filtered")
+    expect(essential(AppIdentity(signingID: "com.apple.trustd", name: "trustd")), "the system's essential services are never filtered")
+    expect(!essential(browser), "ordinary apps are filtered")
+    expect(essential(AppIdentity(signingID: "dev.ividi.FilterWall.Extension", teamID: "TEAM123456", name: "x")), "the filter never blocks itself")
+    expect(essential(script, address: "127.0.0.1"), "loopback is never filtered, whoever asks")
+
+    // Anyone can sign a program ad hoc with any identifier; the filter reports those as unsigned.
+    let fakeService = AppIdentity(signingID: "com.apple.trustd", name: "evil", path: "/tmp/evil", isSigned: false)
+    expect(!essential(fakeService), "an unsigned program named like a system service is filtered")
+    expect(!essential(fakeService, port: 53, proto: .udp), "and it gets no free pass for name resolution either")
+    expect(fakeService.key == "path:/tmp/evil", "it is keyed by its path, so it inherits no rule made for the real one")
+    expect(!essential(AppIdentity(signingID: "dev.ividi.FilterWall", teamID: "OTHERTEAM1", name: "x")), "another team using FilterWall's identifier is filtered")
+    expect(!essential(AppIdentity(signingID: "dev.ividi.FilterWallHelper", teamID: "TEAM123456", name: "x")), "only FilterWall's exact identifiers are spared")
+    expect(!essential(AppIdentity(signingID: "com.apple.trustd", teamID: "OTHERTEAM1", name: "x")), "a team-signed app named like a system service is filtered")
+    expect(!SystemBypass.isEssential(request(AppIdentity(signingID: "dev.ividi.FilterWall", name: "x")), ownIdentifiers: ownIDs, ownTeamID: nil),
+           "without a team of its own, the filter spares nothing by identifier")
+    let realSafari = AppIdentity(signingID: "com.apple.Safari", name: "Safari")
+    let fakeSafari = AppIdentity(signingID: "com.apple.Safari", name: "Safari", path: "/tmp/Safari", isSigned: false)
+    let safariRule = engine([Rule(app: realSafari, action: .allow)], silent: true, defaultAction: .block)
+    expect(safariRule.evaluate(request(realSafari)).action == .allow && safariRule.evaluate(request(fakeSafari)).action == .block,
+           "a rule for an Apple app does not cover an impostor with the same identifier")
+}
+
+section("One-time rules and long connections") {
+    var once = Rule(app: browser, action: .allow)
+    once.lifetime = .once
+    var waiting = RuleEngine(config: FilterConfig(rules: [once]))
+    let first = waiting.decide(request()), second = waiting.decide(request(host: "other.example.com"))
+    expect(first.action == .allow && first.consumedRuleID == once.id, "the first waiting connection uses the one-time rule")
+    expect(second.action == nil, "the next one finds it gone and has to ask")
+
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    func flow(_ index: Int) -> Flow {
+        Flow(id: UUID(), app: browser, host: "h\(index).example.com", address: "93.184.216.34", port: 443, proto: .tcp,
+             direction: .outbound, startedAt: start.addingTimeInterval(Double(index)), state: .allowed, reason: .rule)
+    }
+    var log = LogStore(maxEntries: 100_000)
+    let long = flow(0)
+    log.append(LogEntry(flow: long, now: start))
+    for index in 1...4500 { log.append(LogEntry(flow: flow(index), now: start)) }
+    let closed = log.update(id: long.id, bytesIn: 9000, bytesOut: 10, duration: 7200)
+    expect(closed?.bytesIn == 9000 && log.entries[0].duration == 7200, "a connection that outlived thousands of others is still updated when it closes")
+
+    var open = LogEntry(flow: long, now: start), done = open
+    done.bytesIn = 5000
+    done.duration = 60
+    open.bytesIn = 10
+    let other = LogEntry(flow: flow(1), now: start)
+    let cleaned = LogStore.deduplicated([open, other, done])
+    expect(cleaned.count == 2 && cleaned.map(\.id) == [other.id, long.id], "a connection saved twice is kept once")
+    expect(cleaned.last?.bytesIn == 5000, "and the later line, with the final totals, is the one kept")
+    expect(LogStore.deduplicated([open, other]) == [open, other], "a log without repeats is left alone")
 }
 
 section("Profiles") {
@@ -496,6 +546,86 @@ section("Apps and review") {
     var temporary = Rule(app: browser, action: .allow)
     temporary.lifetime = .untilQuit
     expect(!temporary.coversWholeApp && AppPolicy.of(appKey: browser.key, in: [temporary]) == .custom(rules: 1), "temporary rules are not a lasting policy")
+}
+
+section("Monitoring") {
+    func watching(_ rules: [Rule], silent: Bool = false, defaultAction: RuleAction = .allow, blockAll: Bool = false,
+                  lists: [Blocklist] = []) -> RuleEngine {
+        RuleEngine(config: FilterConfig(rules: rules, defaultAction: defaultAction, isSilent: silent, isBlockAll: blockAll, isMonitoring: true),
+                   blocklists: lists)
+    }
+    let block = Rule(app: browser, action: .block, target: .domain("example.com"))
+    let allow = Rule(app: mail, action: .allow)
+
+    let blocked = watching([block, allow]).evaluate(request())
+    expect(blocked.action == .allow && blocked.wouldBlock, "a block rule only marks the connection while monitoring")
+    expect(blocked.reason == .rule && blocked.ruleID == block.id, "the rule that would have blocked is still named")
+    let allowed = watching([block, allow]).evaluate(request(mail))
+    expect(allowed.action == .allow && !allowed.wouldBlock && allowed.ruleID == allow.id, "allow rules behave as usual")
+
+    let unknown = watching([]).evaluate(request())
+    expect(unknown.action == .allow && unknown.reason == .monitoring && !unknown.wouldBlock, "nobody is asked while monitoring")
+    let byDefault = watching([], silent: true, defaultAction: .block).evaluate(request())
+    expect(byDefault.action == .allow && byDefault.wouldBlock && byDefault.reason == .defaultAction, "a blocking default is only recorded")
+
+    let list = Blocklist(name: "Ads", hosts: ["ads.example.org"])
+    let listed = watching([], lists: [list]).evaluate(request(host: "ads.example.org"))
+    expect(listed.action == .allow && listed.wouldBlock && listed.blocklistID == list.id, "a blocklist only marks the connection")
+
+    let everything = watching([allow], blockAll: true).evaluate(request(mail))
+    expect(everything.action == .block && everything.reason == .blockAll && !everything.wouldBlock, "Block All still blocks while monitoring")
+
+    var once = Rule(app: browser, action: .block)
+    once.lifetime = .once
+    var consuming = watching([once])
+    expect(consuming.decide(request()).wouldBlock && consuming.config.rules.isEmpty, "a one-time rule is still used up")
+
+    let plain = engine([block]).evaluate(request())
+    expect(plain.action == .block && !plain.wouldBlock, "with monitoring off the same rule blocks")
+
+    var flow = Flow(id: UUID(), app: browser, host: "www.example.com", address: "93.184.216.34", port: 443, proto: .tcp,
+                    direction: .outbound, startedAt: Date(), state: .allowed, reason: .rule)
+    flow.wouldBlock = true
+    let marked = LogEntry(flow: flow, now: Date())
+    expect(marked.wouldBlock == true && !marked.needsReview, "the log keeps the mark, and a marked entry is not also up for review")
+    flow.wouldBlock = nil
+    flow.reason = .monitoring
+    expect(LogEntry(flow: flow, now: Date()).needsReview, "what had no rule while monitoring is up for review")
+    var log = LogStore()
+    log.append(marked)
+    log.append(LogEntry(flow: flow, now: Date()))
+    expect(log.filtered(LogFilter(wouldBlock: true)) == [marked], "the log can show only what would be blocked")
+    expect(LogStore.decodeLines(LogStore.encodeLines(log.entries)).first?.wouldBlock == true, "the mark survives saving")
+
+    let old = Data(#"{"rules":[],"defaultAction":"block","isSilent":true,"isBlockAll":false,"isPaused":false,"alertTimeout":20}"#.utf8)
+    let loaded = IPCCoding.decode(FilterConfig.self, from: old)
+    expect(loaded?.isMonitoring == false && loaded?.defaultAction == .block && loaded?.alertTimeout == 20, "a configuration saved before monitoring still loads")
+    let config = FilterConfig(rules: [block], isMonitoring: true)
+    expect(IPCCoding.decode(FilterConfig.self, from: IPCCoding.encode(config)) == config, "monitoring survives the trip to the filter")
+    let status = FilterStatus(startedAt: Date(), rules: 3, blocklistHosts: 10, waiting: 1, open: 2, handled: 40, configAppliedAt: Date(), isMonitoring: true)
+    expect(IPCCoding.decode(FilterStatus.self, from: IPCCoding.encode(status)) == status, "the filter's status survives the trip back")
+}
+
+section("Export without addresses") {
+    let start = Date(timeIntervalSince1970: 1_800_000_000)
+    func entry(_ host: String?, _ address: String) -> LogEntry {
+        LogEntry(flow: Flow(id: UUID(), app: browser, host: host, address: address, port: 443, proto: .tcp, direction: .outbound,
+                            startedAt: start, state: .allowed, reason: .rule), now: start)
+    }
+    let entries = [entry("api.example.com", "93.184.216.34"), entry("cdn.example.com", "93.184.216.35"),
+                   entry("api.example.com", "93.184.216.34"), entry(nil, "2001:db8::7"), entry(nil, "93.184.216.35")]
+    let hidden = LogStore.csv(entries, hidingAddresses: true)
+    let rows = hidden.split(separator: "\n").dropFirst().map { $0.split(separator: ",", omittingEmptySubsequences: false).map(String.init) }
+    expect(rows.count == 5, "every entry is still exported")
+    expect(!hidden.contains("example.com") && !hidden.contains("93.184") && !hidden.contains("2001:db8"), "no host or address is left in the file")
+    expect(rows[0][2] == "host-1" && rows[1][2] == "host-2" && rows[2][2] == "host-1", "the same host always gets the same stand-in")
+    expect(rows[0][3] == "address-1" && rows[1][3] == "address-2" && rows[2][3] == "address-1", "the same address always gets the same stand-in")
+    expect(rows[3][2] == "address-3" && rows[3][3] == "address-3", "an entry without a host name shows its address stand-in twice")
+    expect(rows[4][2] == "address-2", "an address seen before keeps its stand-in when it appears as the host")
+    expect(rows[0][1] == "Browser" && rows[0][4] == "443" && rows[0].last == "false", "the other columns are untouched")
+    let open = LogStore.csv(entries)
+    expect(open.contains("api.example.com") && open.contains("93.184.216.34"), "the normal export keeps hosts and addresses")
+    expect(open.split(separator: "\n").allSatisfy { $0.split(separator: ",", omittingEmptySubsequences: false).count == 13 }, "every line has all thirteen columns")
 }
 
 section("Texts") {

@@ -2,6 +2,8 @@ import Foundation
 
 /// The identity of the program behind a connection.
 /// Signed code is keyed by its signing identifier and team; unsigned code by its path.
+/// `isSigned` means the signature names its signer: a team, or Apple when there is no team.
+/// Ad-hoc signatures do not count, because anyone can make one with any identifier.
 struct AppIdentity: Codable, Hashable, Sendable, Identifiable {
     var signingID: String
     var teamID: String?
@@ -48,6 +50,8 @@ enum FlowState: String, Codable, Sendable, CaseIterable {
 /// Why a flow got its verdict.
 enum VerdictReason: String, Codable, Sendable, CaseIterable {
     case rule, blocklist, blockAll, defaultAction, userDecision, alertTimeout, paused, system, failOpen, pending
+    /// Allowed without asking because the filter is only watching.
+    case monitoring
 }
 
 /// What the rule engine needs to know about a connection attempt.
@@ -78,6 +82,8 @@ struct Flow: Codable, Identifiable, Hashable, Sendable {
     var blocklistID: UUID?
     /// While the flow waits for an answer: when the default will be applied instead.
     var decideBy: Date?
+    /// Set when the flow was let through only because the filter is watching, not blocking.
+    var wouldBlock: Bool?
 
     var displayHost: String {
         if let host, !host.isEmpty { return host }
@@ -245,6 +251,8 @@ struct FilterConfig: Codable, Equatable, Sendable {
     var alertTimeout: TimeInterval = 30
     /// When a timed pause ends by itself. `nil` with `isPaused` means paused until resumed.
     var pausedUntil: Date?
+    /// Watch only: nothing is blocked and nobody is asked; what would have been blocked is marked.
+    var isMonitoring = false
 
     func isPaused(at now: Date) -> Bool {
         guard isPaused else { return false }
@@ -263,6 +271,34 @@ struct FilterConfig: Codable, Equatable, Sendable {
     static let maxWaitingFlows = 24
 }
 
+extension FilterConfig {
+    /// Fields added after the first version are optional on disk, so an older file still loads.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        rules = try values.decode([Rule].self, forKey: .rules)
+        defaultAction = try values.decode(RuleAction.self, forKey: .defaultAction)
+        isSilent = try values.decode(Bool.self, forKey: .isSilent)
+        isBlockAll = try values.decode(Bool.self, forKey: .isBlockAll)
+        isPaused = try values.decode(Bool.self, forKey: .isPaused)
+        alertTimeout = try values.decode(TimeInterval.self, forKey: .alertTimeout)
+        pausedUntil = try values.decodeIfPresent(Date.self, forKey: .pausedUntil)
+        isMonitoring = try values.decodeIfPresent(Bool.self, forKey: .isMonitoring) ?? false
+    }
+}
+
+/// What the filter reports about itself. It carries counts only: no hosts, addresses or app names.
+struct FilterStatus: Codable, Equatable, Sendable {
+    var startedAt: Date
+    var rules = 0
+    var blocklistHosts = 0
+    var waiting = 0
+    var open = 0
+    /// Connections decided since the filter started.
+    var handled = 0
+    var configAppliedAt: Date?
+    var isMonitoring = false
+}
+
 struct LogEntry: Codable, Identifiable, Hashable, Sendable {
     var id: UUID
     var date: Date
@@ -278,10 +314,12 @@ struct LogEntry: Codable, Identifiable, Hashable, Sendable {
     var bytesIn: Int64 = 0
     var bytesOut: Int64 = 0
     var duration: TimeInterval = 0
+    /// Allowed only because the filter was watching; with monitoring off it is blocked.
+    var wouldBlock: Bool?
 
     /// Allowed only because nothing said otherwise: worth a look, and maybe a rule.
     var needsReview: Bool {
-        action == .allow && (reason == .defaultAction || reason == .alertTimeout)
+        action == .allow && wouldBlock != true && (reason == .defaultAction || reason == .alertTimeout || reason == .monitoring)
     }
 
     init(flow: Flow, now: Date) {
@@ -296,6 +334,7 @@ struct LogEntry: Codable, Identifiable, Hashable, Sendable {
         direction = flow.direction
         action = flow.state == .blocked ? .block : .allow
         reason = flow.reason
+        wouldBlock = flow.wouldBlock
         bytesIn = flow.bytesIn
         bytesOut = flow.bytesOut
         duration = flow.duration(now: now)
@@ -318,4 +357,6 @@ enum FlowEvent: Codable, Sendable {
     case decided(id: UUID, state: FlowState, reason: VerdictReason, ruleID: UUID?)
     case traffic(id: UUID, bytesIn: Int64, bytesOut: Int64)
     case closed(id: UUID, bytesIn: Int64, bytesOut: Int64, at: Date)
+    /// A one-time rule was used without a flow of its own to report it.
+    case ruleConsumed(UUID)
 }

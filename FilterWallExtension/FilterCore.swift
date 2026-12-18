@@ -28,6 +28,14 @@ final class FilterCore: @unchecked Sendable {
     private var flushScheduled = false
     private weak var provider: NEFilterDataProvider?
     private var appConnection: NSXPCConnection?
+    private let startedAt = Date()
+    private let ownTeamID = CodeIdentityResolver.ownTeamID()
+    private static let ownIdentifiers: Set<String> = [Identifiers.appBundleID, Identifiers.extensionBundleID]
+    /// One-time rules already used, kept until the app stops sending them.
+    private var consumed: Set<UUID> = []
+    private static let consumedFile = "consumed.json"
+    private var handled = 0
+    private var configAppliedAt: Date?
 
     private static let configFile = "config.json"
     private static let blocklistsFile = "blocklists.json"
@@ -38,6 +46,7 @@ final class FilterCore: @unchecked Sendable {
         store = FileStore(directory: base.appendingPathComponent("FilterWall", isDirectory: true))
         let config = store.load(FilterConfig.self, from: Self.configFile) ?? FilterConfig(isSilent: true)
         blocklists = store.load([Blocklist].self, from: Self.blocklistsFile) ?? []
+        consumed = Set(store.load([UUID].self, from: Self.consumedFile) ?? [])
         engine = RuleEngine(config: config, blocklists: blocklists)
     }
 
@@ -61,20 +70,26 @@ final class FilterCore: @unchecked Sendable {
     func handle(_ systemFlow: NEFilterFlow) -> NEFilterNewFlowVerdict {
         guard let socketFlow = systemFlow as? NEFilterSocketFlow else { return .allow() }
         let app = resolver.identity(for: systemFlow.sourceAppAuditToken)
-        let endpoint = Self.remoteEndpoint(of: socketFlow)
+        let endpoint = Self.endpoint(of: socketFlow, local: false)
+        let isInbound = systemFlow.direction == .inbound
+        // A rule's port is the service's port: the remote one going out, this Mac's own coming in.
+        let port = isInbound ? Self.endpoint(of: socketFlow, local: true).port : endpoint.port
         let request = FlowRequest(
-            app: app, host: socketFlow.remoteHostname ?? systemFlow.url?.host, address: endpoint.address, port: endpoint.port,
-            proto: Self.transport(socketFlow.socketProtocol), direction: systemFlow.direction == .inbound ? .inbound : .outbound)
+            app: app, host: socketFlow.remoteHostname ?? systemFlow.url?.host, address: endpoint.address, port: port,
+            proto: Self.transport(socketFlow.socketProtocol), direction: isInbound ? .inbound : .outbound)
 
         return queue.sync {
-            if !engine.config.isBlockAll, SystemBypass.isEssential(request, ownBundlePrefix: Identifiers.appBundleID) {
+            if !engine.config.isBlockAll, SystemBypass.isEssential(request, ownIdentifiers: Self.ownIdentifiers, ownTeamID: ownTeamID) {
                 return .allow()
             }
             let decision = engine.decide(request)
+            handled += 1
+            if let used = decision.consumedRuleID { remember(consumed: used) }
             var flow = Flow(
                 id: UUID(), app: app, host: request.host, address: request.address, port: request.port, proto: request.proto,
                 direction: request.direction, startedAt: Date(), state: decision.state, reason: decision.reason,
                 ruleID: decision.ruleID, blocklistID: decision.blocklistID)
+            if decision.wouldBlock { flow.wouldBlock = true }
 
             switch decision.action {
             case .allow:
@@ -114,10 +129,10 @@ final class FilterCore: @unchecked Sendable {
     }
 
     /// Resumes a paused flow. Must run on the queue. `nil` applies the default action.
-    private func resolve(_ id: UUID, action: RuleAction?) {
+    private func resolve(_ id: UUID, action: RuleAction?, because decision: Decision? = nil) {
         guard let item = pending.removeValue(forKey: id) else { return }
         item.timeout.cancel()
-        let reason: VerdictReason = action == nil ? .alertTimeout : .userDecision
+        let reason: VerdictReason = decision?.reason ?? (action == nil ? .alertTimeout : .userDecision)
         let final = action ?? engine.config.defaultAction
         if final == .allow {
             open[item.systemFlow.identifier] = id
@@ -125,7 +140,7 @@ final class FilterCore: @unchecked Sendable {
         } else {
             provider?.resumeFlow(item.systemFlow, with: NEFilterNewFlowVerdict.drop())
         }
-        emit(.decided(id: id, state: final == .allow ? .allowed : .blocked, reason: reason, ruleID: nil))
+        emit(.decided(id: id, state: final == .allow ? .allowed : .blocked, reason: reason, ruleID: decision?.ruleID))
     }
 
     func handle(_ report: NEFilterReport) {
@@ -162,9 +177,9 @@ final class FilterCore: @unchecked Sendable {
         }
     }
 
-    private static func remoteEndpoint(of flow: NEFilterSocketFlow) -> (address: String, port: Int) {
+    private static func endpoint(of flow: NEFilterSocketFlow, local: Bool) -> (address: String, port: Int) {
         if #available(macOS 15.0, *) {
-            switch flow.remoteFlowEndpoint {
+            switch local ? flow.localFlowEndpoint : flow.remoteFlowEndpoint {
             case .hostPort(let host, let port):
                 // Drop the interface suffix some addresses carry ("fe80::1%en0").
                 let text = "\(host)".split(separator: "%").first.map(String.init) ?? ""
@@ -174,7 +189,7 @@ final class FilterCore: @unchecked Sendable {
             }
         }
         // Before macOS 15 the endpoint is an object with a host name and a port, read by key.
-        guard let endpoint = flow.value(forKey: "remoteEndpoint") as? NSObject else { return ("", 0) }
+        guard let endpoint = flow.value(forKey: local ? "localEndpoint" : "remoteEndpoint") as? NSObject else { return ("", 0) }
         let host = endpoint.value(forKey: "hostname") as? String ?? ""
         let port = endpoint.value(forKey: "port") as? String ?? ""
         return (host, Int(port) ?? 0)
@@ -212,6 +227,8 @@ final class FilterCore: @unchecked Sendable {
         nonisolated(unsafe) let connection = connection
         queue.async {
             self.appConnection = connection
+            // Tell the app which one-time rules were used while it was not listening.
+            if connection != nil { for id in self.consumed { self.emit(.ruleConsumed(id)) } }
             if connection == nil {
                 // The app went away: answer everything that was waiting with the default.
                 for id in Array(self.pending.keys) { self.resolve(id, action: nil) }
@@ -232,13 +249,18 @@ final class FilterCore: @unchecked Sendable {
 
     func update(config: FilterConfig) {
         queue.async {
-            self.engine.setConfig(config)
-            self.persist(config, as: Self.configFile)
-            // New rules may settle flows that were waiting for an answer.
-            for (id, item) in self.pending {
-                let decision = self.engine.evaluate(item.flow.request)
-                if let action = decision.action, decision.reason != .defaultAction { self.resolve(id, action: action) }
+            // The app may still list a one-time rule that was used while it was away.
+            var config = config
+            let sent = Set(config.rules.map(\.id))
+            config.rules.removeAll { self.consumed.contains($0.id) }
+            if !self.consumed.isSubset(of: sent) {
+                self.consumed.formIntersection(sent)
+                self.persist(Array(self.consumed), as: Self.consumedFile)
             }
+            self.engine.setConfig(config)
+            self.configAppliedAt = Date()
+            self.persist(config, as: Self.configFile)
+            self.settleWaiting()
         }
     }
 
@@ -247,6 +269,37 @@ final class FilterCore: @unchecked Sendable {
             self.blocklists = blocklists
             self.engine.setBlocklists(blocklists)
             self.persist(blocklists, as: Self.blocklistsFile)
+            self.settleWaiting()
+        }
+    }
+
+    /// New rules or lists may settle flows that were waiting for an answer. Must run on the queue.
+    private func settleWaiting() {
+        for (id, item) in pending.sorted(by: { $0.value.flow.startedAt < $1.value.flow.startedAt }) {
+            let decision = engine.decide(item.flow.request)
+            if let used = decision.consumedRuleID {
+                remember(consumed: used)
+                emit(.ruleConsumed(used))
+            }
+            if let action = decision.action, decision.reason != .defaultAction {
+                resolve(id, action: action, because: decision)
+            }
+        }
+    }
+
+    /// Records a used one-time rule on disk, so it stays used across restarts. Must run on the queue.
+    private func remember(consumed id: UUID) {
+        consumed.insert(id)
+        persist(Array(consumed), as: Self.consumedFile)
+        persist(engine.config, as: Self.configFile)
+    }
+
+    func status() -> FilterStatus {
+        queue.sync {
+            FilterStatus(startedAt: startedAt, rules: engine.config.rules.count,
+                         blocklistHosts: blocklists.reduce(0) { $0 + ($1.isEnabled ? $1.hosts.count : 0) },
+                         waiting: pending.count, open: open.count, handled: handled,
+                         configAppliedAt: configAppliedAt, isMonitoring: engine.config.isMonitoring)
         }
     }
 

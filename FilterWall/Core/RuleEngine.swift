@@ -9,6 +9,8 @@ struct Decision: Equatable, Sendable {
     var blocklistID: UUID?
     /// A one-time rule that this decision used up.
     var consumedRuleID: UUID?
+    /// The filter is only watching: this was allowed, and would have been blocked otherwise.
+    var wouldBlock = false
 
     var state: FlowState {
         switch action {
@@ -30,6 +32,8 @@ struct Decision: Equatable, Sendable {
 /// 4. When two rules are equally specific, block wins; if still tied, the one higher in the list.
 /// 5. A blocklist counts as a block rule for an exact host that applies to every app.
 /// 6. With no match: silent mode applies the default action, otherwise the user is asked.
+/// 7. While monitoring, steps 3 to 6 only record: a block becomes an allow marked "would block",
+///    and nobody is asked. Block All still blocks.
 struct RuleEngine: Sendable {
     private(set) var config: FilterConfig
     private var blocklists: [(id: UUID, hosts: Set<String>)] = []
@@ -70,6 +74,22 @@ struct RuleEngine: Sendable {
 
     /// Evaluates a connection without changing any state.
     func evaluate(_ request: FlowRequest, now: Date = Date()) -> Decision {
+        var decision = verdict(request, now: now)
+        guard config.isMonitoring, decision.reason != .blockAll else { return decision }
+        switch decision.action {
+        case .block:
+            decision.action = .allow
+            decision.wouldBlock = true
+        case nil:
+            decision = Decision(action: .allow, reason: .monitoring)
+        case .allow:
+            break
+        }
+        return decision
+    }
+
+    /// What the rules say, before monitoring softens it.
+    private func verdict(_ request: FlowRequest, now: Date) -> Decision {
         let address = IPAddress(request.address)
         if config.isBlockAll {
             if address?.isLoopback == true { return Decision(action: .allow, reason: .system) }
@@ -257,13 +277,16 @@ enum SystemBypass {
         "com.apple.netbiosd", "com.apple.apsd", "com.apple.nsurlsessiond",
     ]
 
-    static func isEssential(_ request: FlowRequest, ownBundlePrefix: String) -> Bool {
+    /// `ownIdentifiers` and `ownTeamID` describe FilterWall itself, whose own traffic is never filtered.
+    static func isEssential(_ request: FlowRequest, ownIdentifiers: Set<String>, ownTeamID: String?) -> Bool {
         if IPAddress(request.address)?.isLoopback == true { return true }
-        if request.app.signingID.hasPrefix(ownBundlePrefix) { return true }
-        if request.app.teamID == nil, request.app.isSigned, essentialSigningIDs.contains(request.app.signingID) { return true }
+        let app = request.app
+        guard app.isSigned else { return false }
+        if let ownTeamID, !ownTeamID.isEmpty, app.teamID == ownTeamID, ownIdentifiers.contains(app.signingID) { return true }
+        // Signed with no team means signed by Apple: only the system's own code gets past here.
+        guard (app.teamID ?? "").isEmpty else { return false }
+        if essentialSigningIDs.contains(app.signingID) { return true }
         // DHCP and name resolution keep the network itself working.
-        if request.proto == .udp, [53, 67, 68, 546, 547, 5353].contains(request.port),
-           request.app.signingID.hasPrefix("com.apple.") { return true }
-        return false
+        return request.proto == .udp && [53, 67, 68, 546, 547, 5353].contains(request.port) && app.signingID.hasPrefix("com.apple.")
     }
 }

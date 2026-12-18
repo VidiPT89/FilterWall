@@ -4,8 +4,13 @@ import Foundation
 @MainActor
 final class DemoBackend: FilterBackend {
     var onEvents: (([FlowEvent]) -> Void)?
+    var onSync: ((SyncState) -> Void)?
 
     private var engine = RuleEngine()
+    private let startedAt = Date()
+    private var handled = 0
+    private var blocklistHosts = 0
+    private var configAppliedAt: Date?
     private var random: DemoRandom
     private var timer: Timer?
     private var tick = 0
@@ -48,10 +53,13 @@ final class DemoBackend: FilterBackend {
 
     func apply(config: FilterConfig) {
         engine.setConfig(config)
+        configAppliedAt = Date()
+        onSync?(.applied(Date()))
         var events: [FlowEvent] = []
         // Rules added since may settle what was waiting.
-        for (id, item) in pending {
-            let decision = engine.evaluate(item.flow.request)
+        for (id, item) in pending.sorted(by: { $0.value.flow.startedAt < $1.value.flow.startedAt }) {
+            let decision = engine.decide(item.flow.request)
+            if let used = decision.consumedRuleID { events.append(.ruleConsumed(used)) }
             guard let action = decision.action, decision.reason != .defaultAction else { continue }
             events.append(settle(id, action: action, reason: decision.reason, ruleID: decision.ruleID))
         }
@@ -65,6 +73,13 @@ final class DemoBackend: FilterBackend {
 
     func apply(blocklists: [Blocklist]) {
         engine.setBlocklists(blocklists)
+        blocklistHosts = blocklists.reduce(0) { $0 + ($1.isEnabled ? $1.hosts.count : 0) }
+    }
+
+    func status() async -> FilterStatus? {
+        FilterStatus(startedAt: startedAt, rules: engine.config.rules.count, blocklistHosts: blocklistHosts,
+                     waiting: pending.count, open: live.count, handled: handled,
+                     configAppliedAt: configAppliedAt, isMonitoring: engine.config.isMonitoring)
     }
 
     func resolve(flowID: UUID, action: RuleAction) {
@@ -139,6 +154,8 @@ final class DemoBackend: FilterBackend {
         var flow = Flow(id: UUID(), app: app.identity, host: endpoint.host, address: request.address, port: endpoint.port,
                         proto: endpoint.proto, direction: endpoint.direction, startedAt: now, state: decision.state,
                         reason: decision.reason, ruleID: decision.ruleID, blocklistID: decision.blocklistID)
+        if decision.wouldBlock { flow.wouldBlock = true }
+        handled += 1
         switch decision.action {
         case .allow: track(flow)
         case .block: flow.endedAt = now

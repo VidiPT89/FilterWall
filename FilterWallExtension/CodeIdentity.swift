@@ -46,13 +46,23 @@ final class CodeIdentityResolver: @unchecked Sendable {
         let signingID = info[kSecCodeInfoIdentifier as String] as? String
         let teamID = info[kSecCodeInfoTeamIdentifier as String] as? String
         // The running code must still match its signature; otherwise it is treated as unsigned.
+        // A signature only counts when it names who signed: a team, or Apple itself. Anyone can
+        // make an ad-hoc signature with any identifier, so that kind is keyed by path like unsigned code.
+        let hasTeam = !(teamID ?? "").isEmpty
         let isValid = signingID != nil && SecCodeCheckValidity(code, [], nil) == errSecSuccess
+            && (hasTeam || Self.isSignedByApple(code))
 
         let name = Self.displayName(path: path, fallback: signingID)
         if isValid, let signingID {
             return AppIdentity(signingID: signingID, teamID: teamID, name: name, path: path, isSigned: true)
         }
         return AppIdentity(signingID: signingID ?? path ?? "unknown", teamID: nil, name: name, path: path, isSigned: false)
+    }
+
+    private static func isSignedByApple(_ code: SecCode) -> Bool {
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString("anchor apple" as CFString, [], &requirement) == errSecSuccess, let requirement else { return false }
+        return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
     }
 
     /// The enclosing app bundle's name when there is one, otherwise the executable's name.
