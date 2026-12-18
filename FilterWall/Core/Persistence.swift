@@ -64,18 +64,8 @@ struct FileStore: Sendable {
         try? FileManager.default.copyItem(at: url(name), to: url(copy))
     }
 
-    func remove(_ name: String) {
-        try? FileManager.default.removeItem(at: url(name))
-    }
-
     func exists(_ name: String) -> Bool {
         FileManager.default.fileExists(atPath: url(name).path)
-    }
-}
-
-extension JSONDecoder {
-    func decodeOrNil<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
-        try? decode(type, from: data)
     }
 }
 

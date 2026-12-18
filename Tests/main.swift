@@ -120,7 +120,6 @@ section("Priority") {
 
     let withPort = Rule(app: browser, action: .allow, target: .domain("example.com"), ports: PortRange(443))
     expect(engine([blockDomain, withPort]).evaluate(request()).action == .allow, "a port makes a rule more specific")
-    expect(RuleEngine.specificity(of: withPort) > RuleEngine.specificity(of: blockDomain), "specificity is reported consistently")
 }
 
 section("Temporary rules") {
@@ -421,8 +420,6 @@ section("Import, export and saving") {
     try! store.append(LogStore.encodeLines([entryA]), to: "log.ndjson")
     try! store.append(LogStore.encodeLines([entryA]), to: "log.ndjson")
     expect(store.read("log.ndjson").map(LogStore.decodeLines)?.count == 2, "log lines are appended")
-    store.remove("log.ndjson")
-    expect(!store.exists("log.ndjson"), "files can be removed")
 
     let blocklists = [Blocklist(name: "List", hosts: ["a.example.com"])]
     try! store.save(blocklists, as: "blocklists.json")
@@ -469,7 +466,7 @@ section("Timed pause and waiting limits") {
     let old = Data(#"{"rules":[],"defaultAction":"allow","isSilent":false,"isBlockAll":false,"isPaused":true,"alertTimeout":30}"#.utf8)
     expect(IPCCoding.decode(FilterConfig.self, from: old)?.isPaused(at: start) == true, "a config saved before timed pauses still loads")
     let state = Data(#"{"profiles":[],"isSilent":true,"isBlockAll":false,"isPaused":false,"alertTimeout":30,"blocklistHits":[]}"#.utf8)
-    expect(FileStore.decoder().decodeOrNil(SavedState.self, from: state)?.isSilent == true, "a state saved before rule usage still loads")
+    expect((try? FileStore.decoder().decode(SavedState.self, from: state))?.isSilent == true, "a state saved before rule usage still loads")
 }
 
 section("Rule conflicts") {
@@ -602,7 +599,7 @@ section("Monitoring") {
     expect(loaded?.isMonitoring == false && loaded?.defaultAction == .block && loaded?.alertTimeout == 20, "a configuration saved before monitoring still loads")
     let config = FilterConfig(rules: [block], isMonitoring: true)
     expect(IPCCoding.decode(FilterConfig.self, from: IPCCoding.encode(config)) == config, "monitoring survives the trip to the filter")
-    let status = FilterStatus(startedAt: Date(), rules: 3, blocklistHosts: 10, waiting: 1, open: 2, handled: 40, configAppliedAt: Date(), isMonitoring: true)
+    let status = FilterStatus(startedAt: Date(), rules: 3, blocklistHosts: 10, waiting: 1, open: 2, handled: 40, isMonitoring: true)
     expect(IPCCoding.decode(FilterStatus.self, from: IPCCoding.encode(status)) == status, "the filter's status survives the trip back")
 }
 

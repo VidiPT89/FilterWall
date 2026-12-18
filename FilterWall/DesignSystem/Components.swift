@@ -63,7 +63,6 @@ struct FWButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == FWButtonStyle {
     static var fwPrimary: FWButtonStyle { FWButtonStyle(kind: .primary) }
     static var fwSecondary: FWButtonStyle { FWButtonStyle(kind: .secondary) }
-    static var fwDestructive: FWButtonStyle { FWButtonStyle(kind: .destructive) }
     static var fwQuiet: FWButtonStyle { FWButtonStyle(kind: .quiet) }
     static func fw(_ kind: FWButtonStyle.Kind, compact: Bool) -> FWButtonStyle { FWButtonStyle(kind: kind, isCompact: compact) }
 }

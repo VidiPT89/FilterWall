@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 /// The history of decisions as a timeline, with search, filters and CSV export.
 struct LogView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var filter = LogFilter()
     @State private var period = Period.all
     @State private var isSearching = false

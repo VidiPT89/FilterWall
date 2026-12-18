@@ -295,7 +295,6 @@ struct FilterStatus: Codable, Equatable, Sendable {
     var open = 0
     /// Connections decided since the filter started.
     var handled = 0
-    var configAppliedAt: Date?
     var isMonitoring = false
 }
 

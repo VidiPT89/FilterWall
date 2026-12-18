@@ -10,7 +10,6 @@ final class DemoBackend: FilterBackend {
     private let startedAt = Date()
     private var handled = 0
     private var blocklistHosts = 0
-    private var configAppliedAt: Date?
     private var random: DemoRandom
     private var timer: Timer?
     private var tick = 0
@@ -53,7 +52,6 @@ final class DemoBackend: FilterBackend {
 
     func apply(config: FilterConfig) {
         engine.setConfig(config)
-        configAppliedAt = Date()
         onSync?(.applied(Date()))
         var events: [FlowEvent] = []
         // Rules added since may settle what was waiting.
@@ -79,7 +77,7 @@ final class DemoBackend: FilterBackend {
     func status() async -> FilterStatus? {
         FilterStatus(startedAt: startedAt, rules: engine.config.rules.count, blocklistHosts: blocklistHosts,
                      waiting: pending.count, open: live.count, handled: handled,
-                     configAppliedAt: configAppliedAt, isMonitoring: engine.config.isMonitoring)
+                     isMonitoring: engine.config.isMonitoring)
     }
 
     func resolve(flowID: UUID, action: RuleAction) {

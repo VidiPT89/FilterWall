@@ -39,7 +39,7 @@ struct ShieldMark: View {
                 ShieldShape()
                     .fill(LinearGradient(colors: [Theme.surfaceRaised, Theme.background], startPoint: .top, endPoint: .bottom))
                     .opacity(Double(min(1, progress * 1.6)))
-                bars(side)
+                bars
                     .mask(ShieldShape().padding(side * 0.1))
                 ShieldShape()
                     .trim(from: 0, to: max(0, progress * 1.25 - 0.25))
@@ -95,7 +95,7 @@ struct ShieldMark: View {
     }
 
     /// The filter: bars that open, tighten or shut, with traffic running through them.
-    private func bars(_ side: CGFloat) -> some View {
+    private var bars: some View {
         TimelineView(.animation(minimumInterval: 1 / 60, paused: !isMoving)) { timeline in
             Canvas { context, size in
                 let time = timeline.date.timeIntervalSinceReferenceDate

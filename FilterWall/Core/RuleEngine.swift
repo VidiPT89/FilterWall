@@ -242,20 +242,6 @@ struct RuleEngine: Sendable {
         return total
     }
 
-    static func specificity(of rule: Rule) -> Int {
-        var total = rule.app == nil ? 0 : appWeight
-        switch rule.target {
-        case .any: break
-        case .host: total += exactTargetWeight
-        case .domain: total += domainTargetWeight
-        case .addresses(let text): total += (IPRange(text)?.isSingle ?? false) ? exactTargetWeight : rangeTargetWeight
-        }
-        if let ports = rule.ports { total += ports.isSingle ? singlePortWeight : portRangeWeight }
-        if rule.proto != nil { total += protocolWeight }
-        if rule.direction != nil { total += directionWeight }
-        return total
-    }
-
     /// Looks the host up in the enabled lists, then each parent domain.
     private func blocklistMatch(_ host: String?) -> UUID? {
         guard let host, !blocklists.isEmpty else { return nil }

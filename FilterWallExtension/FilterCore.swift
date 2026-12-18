@@ -35,7 +35,6 @@ final class FilterCore: @unchecked Sendable {
     private var consumed: Set<UUID> = []
     private static let consumedFile = "consumed.json"
     private var handled = 0
-    private var configAppliedAt: Date?
 
     private static let configFile = "config.json"
     private static let blocklistsFile = "blocklists.json"
@@ -258,7 +257,6 @@ final class FilterCore: @unchecked Sendable {
                 self.persist(Array(self.consumed), as: Self.consumedFile)
             }
             self.engine.setConfig(config)
-            self.configAppliedAt = Date()
             self.persist(config, as: Self.configFile)
             self.settleWaiting()
         }
@@ -299,7 +297,7 @@ final class FilterCore: @unchecked Sendable {
             FilterStatus(startedAt: startedAt, rules: engine.config.rules.count,
                          blocklistHosts: blocklists.reduce(0) { $0 + ($1.isEnabled ? $1.hosts.count : 0) },
                          waiting: pending.count, open: open.count, handled: handled,
-                         configAppliedAt: configAppliedAt, isMonitoring: engine.config.isMonitoring)
+                         isMonitoring: engine.config.isMonitoring)
         }
     }
 

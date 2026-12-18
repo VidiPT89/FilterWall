@@ -4,8 +4,6 @@ import Foundation
 @MainActor
 final class ExtensionBackend: NSObject, FilterBackend {
     var onEvents: (([FlowEvent]) -> Void)?
-    /// Called when the filter asks what to do with a flow. The app answers through `resolve`.
-    var onDecisionRequest: ((Flow) -> Void)?
     var onSync: ((SyncState) -> Void)?
 
     private var connection: NSXPCConnection?
@@ -165,8 +163,8 @@ final class ExtensionBackend: NSObject, FilterBackend {
     }
 
     fileprivate func received(request flow: Flow, reply: @escaping @Sendable (String) -> Void) {
+        // The alert itself comes from the flow's `opened` event; this keeps the way to answer it.
         replies[flow.id] = reply
-        onDecisionRequest?(flow)
     }
 }
 

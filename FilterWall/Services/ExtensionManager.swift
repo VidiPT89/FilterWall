@@ -28,8 +28,6 @@ final class ExtensionManager: NSObject {
     /// True while the request in flight removes the extension, not installs it.
     @ObservationIgnored private var isRemoving = false
 
-    var isActive: Bool { status == .active }
-
     /// True when the build carries a team identifier, so the entitlements can be honoured.
     static var isSigned: Bool {
         let group = Bundle.main.object(forInfoDictionaryKey: Identifiers.appGroupKey) as? String ?? ""
