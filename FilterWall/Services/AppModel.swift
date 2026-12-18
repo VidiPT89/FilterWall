@@ -134,6 +134,17 @@ final class AppModel {
         isSetupVisible = !preferences.hasCompletedSetup
     }
 
+    /// What a mode starts with when nothing was saved yet. The real filter starts by only watching,
+    /// so switching it on for the first time cannot cut anything off before there are rules.
+    static func initialState(for mode: Mode) -> SavedState {
+        var state = SavedState()
+        switch mode {
+        case .demo: state.profiles[0].rules = DemoCatalog.seedRules()
+        case .live: state.isMonitoring = true
+        }
+        return state
+    }
+
     static func defaultBackend(for mode: Mode) -> any FilterBackend {
         mode == .live ? ExtensionBackend() : DemoBackend(scripted: LaunchOptions.isUITesting)
     }
@@ -215,8 +226,7 @@ final class AppModel {
                 store.keepCopy(of: Self.stateFile, as: Self.unreadableStateFile)
                 notice = Notice(text: L.errorStateUnreadable.t, isError: true)
             }
-            saved = SavedState()
-            if mode == .demo { saved.profiles[0].rules = DemoCatalog.seedRules() }
+            saved = Self.initialState(for: mode)
         }
         if saved.activeProfileID == nil { saved.activeProfileID = saved.profiles.first?.id }
         if let lists = store.load([Blocklist].self, from: Self.blocklistsFile) {

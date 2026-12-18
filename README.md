@@ -80,6 +80,8 @@ On first launch, the setup guide asks you to allow the system extension in **Sys
 
 When an app with no rule opens a connection, an alert asks you to allow or block it and for how long. If you would rather not be asked, turn on **Silent mode** and choose the default. To see what your rules would do before they block anything, start with **Monitor Only** (⇧⌘M). **Block All** stops everything until you switch it off. The menu bar icon gives you the state, the latest connections, the profiles and Block All without opening the window.
 
+The first time the real filter is switched on it starts in Monitor Only, so nothing is cut off before you have rules. Two limits are worth knowing: a rule or blocklist for a host or domain applies when the system tells the filter the name the app asked for, which some apps that connect straight to an address never give (rules by address still apply to those); and a program whose signature names no developer is identified by where it sits on disk, so its rules stop matching if it moves.
+
 **Settings** is where you choose Português (PT-PT) or English, Dark, Light or System appearance, the default action, alerts and notifications, launch at login, import and export rules, check in **Diagnostics** that the filter has your rules or remove it, and open the [privacy policy](PRIVACY.md): the app collects no data.
 
 ## 🧪 Testing

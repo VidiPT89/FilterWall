@@ -401,6 +401,16 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(kept, damaged, "what could not be read is kept for the user")
     }
 
+    func testTheRealFilterStartsByOnlyWatching() {
+        let live = AppModel.initialState(for: .live)
+        XCTAssertEqual(live.isMonitoring, true)
+        XCTAssertTrue(live.config.isMonitoring)
+        XCTAssertTrue(live.profiles.allSatisfy(\.rules.isEmpty))
+        let demo = AppModel.initialState(for: .demo)
+        XCTAssertNotEqual(demo.isMonitoring, true)
+        XCTAssertEqual(demo.profiles[0].rules.count, DemoCatalog.seedRules().count)
+    }
+
     func testTimedPause() {
         model.pause(for: .minutes5)
         XCTAssertEqual(model.protection, .paused)
