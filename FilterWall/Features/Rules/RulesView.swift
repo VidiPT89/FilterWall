@@ -347,6 +347,15 @@ struct RuleEditorView: View {
                         .accessibilityIdentifier("editor-broad-warning")
                 }
                 HStack {
+                    if !draft.isNew {
+                        // Deleting can be undone from the notice that follows, so it needs no confirmation.
+                        Button(L.delete.t, systemImage: "trash") {
+                            model.deleteRules([draft.rule.id])
+                            dismiss()
+                        }
+                        .buttonStyle(.fw(.destructive, compact: false))
+                        .accessibilityIdentifier("editor-delete")
+                    }
                     Spacer()
                     Button(L.cancel.t) { dismiss() }
                         .buttonStyle(.fwSecondary)

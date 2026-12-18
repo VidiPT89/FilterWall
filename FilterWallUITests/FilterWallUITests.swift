@@ -141,6 +141,22 @@ final class FilterWallUITests: XCTestCase {
 
         choose("Delete", fromMenuOf: edited)
         XCTAssertTrue(edited.waitForNonExistence(timeout: patience))
+
+        // The editor can delete the rule it is showing too.
+        app.buttons["rules-new"].click()
+        XCTAssertTrue(save.waitForExistence(timeout: patience))
+        XCTAssertFalse(app.buttons["editor-delete"].exists, "a rule that does not exist yet has nothing to delete")
+        let secondPort = app.textFields["editor-port"]
+        secondPort.click()
+        secondPort.typeText("9443")
+        save.click()
+        let second = app.staticTexts["Blocks any app from connecting anywhere on port 9443"]
+        XCTAssertTrue(second.waitForExistence(timeout: patience))
+        choose("Edit", fromMenuOf: second)
+        let delete = app.buttons["editor-delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: patience))
+        delete.click()
+        XCTAssertTrue(second.waitForNonExistence(timeout: patience))
     }
 
     func testTestsAConnectionAgainstTheRules() {
