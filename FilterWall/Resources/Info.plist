@@ -29,6 +29,8 @@
 	<string>$(TeamIdentifierPrefix)dev.ividi.FilterWall</string>
 	<key>FWMachServiceName</key>
 	<string>$(TeamIdentifierPrefix)dev.ividi.FilterWall.Extension</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>
